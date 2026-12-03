@@ -27,6 +27,97 @@ public class ReminderSetupUiTest {
         Reminders.channels(app);
     }
     private void detected(boolean enabled){var cfg=DailyHealthRules.defaults();new DailyHealthStore(app).settings(new DailyHealthRules.Settings(enabled,false,cfg.days(),cfg.startMinute(),cfg.endMinute(),60,3),Instant.now());}
+    @Test public void workoutTestFromSettingsUsesTheRealChannelWithoutAPlan() {
+        try(var controller=Robolectric.buildActivity(TrainingActivity.class,new Intent().putExtra("screen","reminders")).setup().visible()){
+            var store=new RunStore(app);
+            String before=store.v103().toString();
+            NativePlanningTest.click(controller.get(),"Send a test workout reminder");
+            var posted=Shadows.shadowOf(app.getSystemService(NotificationManager.class)).getNotification(1045);
+            assertNotNull(posted);
+            assertEquals("workouts",posted.getChannelId());
+            assertEquals(before,store.v103().toString());
+        }
+    }
+    @Test public void workoutActionOpensExactSessionAndSnoozesOnce() throws Exception {
+        var store=new RunStore(app);
+        var today=java.time.LocalDate.now();
+        store.save(new PlanEngine.Config(4,2,12,5,today.minusDays(4)));
+        var due=store.plannedSessions().get(1);
+        assertEquals(today,due.date());
+        var prefs=store.v103();
+        prefs.put("reminders",V103Data.reminderDefaults().put("workouts",true).put("workoutMinute",720));
+        store.v103(prefs);
+        var manager=app.getSystemService(NotificationManager.class);
+        var shadow=Shadows.shadowOf(manager);
+        var at=today.atTime(12,0).atZone(java.time.ZoneId.systemDefault());
+        Intent alarm=new Intent(Reminders.WORKOUT);
+        WorkoutReminders.receive(app,alarm,at);
+        var posted=shadow.getNotification(WorkoutReminders.POST);
+        assertEquals(due.title(),posted.extras.getCharSequence(Notification.EXTRA_TITLE));
+        posted.contentIntent.send();
+        var entry=Shadows.shadowOf(app).getNextStartedActivity();
+        var tracking=Robolectric.buildService(TrackingService.class).create().get();
+        Shadows.shadowOf(app).setComponentNameAndServiceForBindService(new ComponentName(app,TrackingService.class),tracking.onBind(new Intent()));
+        try(var activity=Robolectric.buildActivity(MainActivity.class,new Intent(entry)).setup().visible()){
+            assertNotNull(NativePlanningTest.find(activity.get().getWindow().getDecorView(),PlanEngine.distance(due.km())+" main set · "+today));
+            assertFalse(tracking.active());
+            assertTrue(store.checkpoint().isEmpty());
+            var later=Shadows.shadowOf(posted.actions[2].actionIntent).getSavedIntent();
+            WorkoutReminders.receive(app,later,at);
+            WorkoutReminders.receive(app,alarm,at.plusMinutes(29));
+            assertNull(shadow.getNotification(WorkoutReminders.POST));
+            WorkoutReminders.receive(app,alarm,at.plusMinutes(30));
+            assertEquals(2,shadow.getNotification(WorkoutReminders.POST).actions.length);
+            manager.cancel(WorkoutReminders.POST);
+            WorkoutReminders.receive(app,later,at.plusMinutes(31));
+            WorkoutReminders.receive(app,alarm,at.plusMinutes(61));
+            assertNull(shadow.getNotification(WorkoutReminders.POST));
+            activity.get().onNewIntent(new Intent(entry));
+            assertNotNull(NativePlanningTest.find(activity.get().getWindow().getDecorView(),due.title()));
+            store.skip(store.planId()+":"+due.id(),true);
+            activity.get().onNewIntent(new Intent(entry));
+            var dialog=(AlertDialog)org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertTrue(((TextView)dialog.findViewById(android.R.id.message)).getText().toString().contains("no longer current"));
+            assertTrue(store.runs().isEmpty());
+        }
+    }
+
+    @Test public void datedWorkoutTicketHonoursLocalDayAndPlanState() throws Exception {
+        var store=new RunStore(app);
+        var day=java.time.LocalDate.of(2026,11,1);
+        store.save(new PlanEngine.Config(4,2,12,5,day));
+        var due=store.plannedSessions().get(0);
+        var ticket=WorkoutReminders.ticket(store,due);
+        var data=store.v103();
+        data.put("reminders",V103Data.reminderDefaults().put("workouts",true).put("workoutMinute",1425));
+        store.v103(data);
+        var late=day.atTime(23,45).atZone(java.time.ZoneId.of("America/New_York"));
+        var shadow=Shadows.shadowOf(app.getSystemService(NotificationManager.class));
+        Intent alarm=new Intent(Reminders.WORKOUT).putExtra("expectedWorkout",ticket);
+        WorkoutReminders.receive(app,alarm,late.withZoneSameInstant(java.time.ZoneOffset.UTC));
+        assertNull(shadow.getNotification(WorkoutReminders.POST));
+        WorkoutReminders.receive(app,alarm,late);
+        assertEquals(2,shadow.getNotification(WorkoutReminders.POST).actions.length);
+        store.setPlanPaused(store.proposalFingerprint(),true);
+        WorkoutReminders.schedule(app,late);
+        assertNull(shadow.getNotification(WorkoutReminders.POST));
+        assertNull(WorkoutReminders.resolve(app,ticket,day));
+        store.setPlanPaused(store.proposalFingerprint(),false);
+        store.adapt(new AdaptiveCoach.Advice(0,true,"Synthetic hold"));
+        assertNull(WorkoutReminders.resolve(app,ticket,day));
+    }
+
+    @Test public void workoutTestHonoursBothAndroidGates(){
+        var manager=app.getSystemService(NotificationManager.class);
+        Shadows.shadowOf(app).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
+        assertTrue(WorkoutReminders.test(app).contains("Notifications blocked"));
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
+        manager.deleteNotificationChannel("workouts");
+        manager.createNotificationChannel(new NotificationChannel("workouts","Planned workouts",NotificationManager.IMPORTANCE_NONE));
+        assertTrue(WorkoutReminders.test(app).contains("channel blocked"));
+        assertNull(Shadows.shadowOf(manager).getNotification(1045));
+    }
+
     @Test public void blockedChannelDoesNotPostTestAndOpensExactChannel(){
         NotificationManager manager=app.getSystemService(NotificationManager.class);
         manager.deleteNotificationChannel("movement");manager.createNotificationChannel(new NotificationChannel("movement","Movement breaks",NotificationManager.IMPORTANCE_NONE));

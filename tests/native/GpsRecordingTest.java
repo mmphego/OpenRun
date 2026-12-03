@@ -8,6 +8,84 @@ public class GpsRecordingTest {
  @After public void stop(){service.discard();controller.destroy();}
  Location point(double metres,long offset){Location l=new Location(LocationManager.GPS_PROVIDER);l.setLatitude(-33.9);l.setLongitude(18.4+Math.toDegrees(metres/(6371000*Math.cos(Math.toRadians(-33.9)))));l.setAccuracy(10);l.setElapsedRealtimeNanos((start+offset)*1000000);l.setTime(epoch+offset);return l;}
  void advance(long offset){long delta=start+offset-SystemClock.elapsedRealtime();if(delta>0)ShadowSystemClock.advanceBy(Duration.ofMillis(delta));}
+ private void assertNextWorkoutAlarm(RunStore store) {
+  var next=store.plannedSessions().get(1);
+  var alarms=Shadows.shadowOf(app.getSystemService(AlarmManager.class)).getScheduledAlarms().stream()
+      .filter(a->a.operation!=null && Reminders.WORKOUT.equals(Shadows.shadowOf(a.operation).getSavedIntent().getAction()))
+      .toList();
+  assertEquals("Saving must arm one alarm for the next workout",1,alarms.size());
+  var alarm=alarms.get(0);
+  assertEquals(WorkoutReminders.ticket(store,next),Shadows.shadowOf(alarm.operation).getSavedIntent().getStringExtra("expectedWorkout"));
+  assertEquals(next.date().atTime(12,0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),alarm.triggerAtTime);
+ }
+ @Test public void shorterEasyRunFromTodaySavesOnlyMeasuredActivity() throws Exception {
+  service.discard();
+  var store=new RunStore(app);
+  store.save(new PlanEngine.Config(4,2,12,5,LocalDate.now()));
+  var prefs=store.v103();
+  prefs.put("reminders",V103Data.reminderDefaults().put("workouts",true).put("workoutMinute",720));
+  store.v103(prefs);
+  var planned=store.plannedSessions();
+  WorkoutReminders.receive(app,new Intent(Reminders.WORKOUT),LocalDate.now().atTime(12,0).atZone(ZoneId.systemDefault()));
+  assertNotNull(Shadows.shadowOf(app.getSystemService(NotificationManager.class)).getNotification(WorkoutReminders.POST));
+  String key=store.planId()+":"+planned.get(0).id();
+  Shadows.shadowOf(app).setComponentNameAndServiceForBindService(new ComponentName(app,TrackingService.class),service.onBind(new Intent()));
+  try(var activity=Robolectric.buildActivity(MainActivity.class).setup().visible()){
+   var screen=activity.get();
+   NativePlanningTest.click(screen,"I have less time");
+   NativePlanningTest.click(screen,"15 min");
+   NativePlanningTest.click(screen,"Cancel");
+   assertFalse(service.active());assertTrue(store.runs().isEmpty());
+   NativePlanningTest.click(screen,"I have less time");
+   NativePlanningTest.click(screen,"15 min");
+   assertTrue(ProgressUiTest.all(screen.getWindow().getDecorView()).contains("9 min · Easy conversational run"));
+   NativePlanningTest.click(screen,"Start");
+   var request=Shadows.shadowOf(app).getNextStartedService();
+   while(request!=null && !"START".equals(request.getAction()))request=Shadows.shadowOf(app).getNextStartedService();
+   assertNotNull("Start must reach the recorder",request);
+   service.onStartCommand(request,0,2);
+   assertTrue(service.startFailure(),service.active());
+   start=SystemClock.elapsedRealtime();epoch=System.currentTimeMillis();
+   var looper=Shadows.shadowOf(Looper.getMainLooper());looper.idle();
+   for(int i=0;i<=450;i++){
+    advance(1000+i*2000);service.onLocationChanged(point(i*4,1000+i*2000));
+    if(i==90 || i==360){looper.idle();assertTrue(service.phase(),service.phase().contains(i==90?"Easy conversational run":"Cool-down"));}
+   }
+   Shadows.shadowOf(Looper.getMainLooper()).idle();
+   NativePlanningTest.click(screen,"Finish and save");
+   ((AlertDialog)ShadowDialog.getLatestDialog()).getButton(-1).performClick();
+   assertEquals(1,store.runs().size());assertTrue(store.shorter(key));
+   assertEquals(1.8,store.runs().get(0).km(),.01);
+   assertEquals(901,store.runs().get(0).seconds());
+   assertNull(Shadows.shadowOf(app.getSystemService(NotificationManager.class)).getNotification(WorkoutReminders.POST));
+   assertNextWorkoutAlarm(store);
+   assertEquals(planned,store.plannedSessions());
+   assertNull(WorkoutReminders.resolve(app,WorkoutReminders.ticket(store,planned.get(0)),LocalDate.now()));
+  }
+ }
+ @Test public void recoveredShorterSessionWithoutGpsKeepsTimeAndCanBeDeleted() throws Exception {
+  service.discard();
+  var store=new RunStore(app);
+  store.save(new PlanEngine.Config(4,2,12,5,LocalDate.now()));
+  var prefs=store.v103();
+  prefs.put("reminders",V103Data.reminderDefaults().put("workouts",true).put("workoutMinute",720));
+  store.v103(prefs);
+  String key=store.planId()+":"+store.plannedSessions().get(0).id();
+  store.checkpoint(new org.json.JSONObject().put("id",key).put("date",LocalDate.now().toString())
+      .put("seconds",600).put("km",0).put("route","").put("workoutType",WorkoutFactory.SHORTER).toString());
+  Shadows.shadowOf(app).setComponentNameAndServiceForBindService(new ComponentName(app,TrackingService.class),service.onBind(new Intent()));
+  try(var activity=Robolectric.buildActivity(MainActivity.class,new Intent().putExtra("destination","Run")).setup().visible()){
+   NativePlanningTest.click(activity.get(),"Recover recorded portion");
+   var review=(AlertDialog)ShadowDialog.getLatestDialog();
+   assertTrue(ProgressUiTest.all(review.getWindow().getDecorView()).contains("Distance unavailable"));
+   review.getButton(-1).performClick();
+   assertEquals(1,store.runs().size());assertTrue(store.shorter(key));
+   assertEquals(600,store.runs().get(0).seconds());assertEquals(0,store.runs().get(0).km(),0);
+   assertTrue(store.checkpoint().isEmpty());
+   assertNextWorkoutAlarm(store);
+   store.softDelete(key);assertFalse(store.completed(key));store.undoDelete();assertTrue(store.shorter(key));
+  }
+ }
  @Test public void delayedBatchKeepsRecordedMovement(){advance(70000);List<Location> batch=new ArrayList<>();for(int i=0;i<=25;i++)batch.add(point(i*4,1000+i*2000));service.onLocationChanged(batch);assertEquals("100 m recorded inside this session must survive a delayed callback",.100,service.km(),.002);assertTrue("delayed data must not be advertised as fresh GPS",service.status().toLowerCase(Locale.ROOT).contains("delayed"));}
  @Test public void twoKilometresInDelayedBatches(){for(int first=0;first<=1000;first+=50){int last=Math.min(first+49,1000);advance(1000+last*2000+20000);List<Location> batch=new ArrayList<>();for(int i=first;i<=last;i++)batch.add(point(i*2,1000+i*2000));service.onLocationChanged(batch);}assertEquals("delayed GPS must keep the full measured 2 km",2,service.km(),.005);assertTrue("delayed GPS is not a live pace sample",Double.isNaN(service.currentPace()));}
  @Test public void noDistanceShowsWarning()throws Exception{advance(61000);service.onLocationChanged(point(0,60000));assertTrue(service.distanceNeedsAttention());assertTrue(service.status().contains("No GPS distance"));recordingScreen("13-walk-no-distance-warning");}

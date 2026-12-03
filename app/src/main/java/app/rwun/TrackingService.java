@@ -229,6 +229,15 @@ public final class TrackingService extends Service implements LocationListener {
     if(coachStage>=0)definition=BeginnerProgramme.workout(coachStage);
     workoutType=walking?"Walk":coachStage>=0?"Beginner run / walk · stage "+(coachStage+1):session==null?"Free run":session.title();
     if (session != null) target = session.km();
+    int budget=i.getIntExtra("shorterMinutes",0);
+    if(budget!=0){
+      if(session==null || !session.date().equals(LocalDate.now()) || store.planPaused() || store.completed(id) ||
+          store.skipped(id) || !store.proposalFingerprint().equals(i.getStringExtra("shorterReview")))
+        throw new IllegalStateException("The planned workout changed. Review it again.");
+      definition=WorkoutFactory.shorter(session,store.profile(),budget);
+      workoutType=WorkoutFactory.SHORTER;
+      target=0;
+    }
     workout = new WorkoutEngine(definition);
     rollingPace.reset();
     benchmark = store.profile().equivalent5k();

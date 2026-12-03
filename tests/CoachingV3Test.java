@@ -6,6 +6,25 @@ public class CoachingV3Test {
   private static int checks;
 
   public static void main(String[] args) {
+    var due = new PlanEngine.Session("fixture", LocalDate.of(2026,12,3),"Easy run",5,"Easy");
+    var shorter = WorkoutFactory.shorter(due,PaceProfile.unset(),15);
+    check(shorter.steps().stream().map(WorkoutFactory.Step::seconds).toList().equals(List.of(180L,540L,180L)), "15-minute phased alternative");
+    for(String title:List.of("Intervals","Tempo run","Long easy run")){
+      boolean refused=false;
+      try{WorkoutFactory.shorter(new PlanEngine.Session("fixture",due.date(),title,8,""),PaceProfile.unset(),15);}
+      catch(IllegalArgumentException expected){refused=true;}
+      check(refused,"no short prescription for "+title);
+    }
+    boolean tooLong=false;
+    try{WorkoutFactory.shorter(new PlanEngine.Session("tiny",due.date(),"Easy run",.1,""),new PaceProfile(5,1800,false),15);}
+    catch(IllegalArgumentException expected){tooLong=true;}
+    check(tooLong,"budget must be shorter than a known prescription");
+    var cues = new WorkoutEngine(shorter);
+    cues.update(0,0,Double.NaN);
+    check(!cues.update(180,250,Double.NaN).isEmpty(),"warm-up transition");
+    check(!cues.update(720,1000,Double.NaN).isEmpty(),"cool-down transition");
+    cues.update(900,1200,Double.NaN);
+    check(cues.complete(),"complete timed run at budget");
     PaceProfile p = new PaceProfile(5, 1800, true);
     check(
         p.range(PaceProfile.Zone.TEMPO).fastSeconds()

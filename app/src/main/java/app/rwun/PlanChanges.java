@@ -31,7 +31,12 @@ final class PlanChanges {
       for(String id:V1State.keys(prior)) {
         JSONObject row=prior.getJSONObject(id);String key=before.planId()+":"+id;
         if((LocalDate.parse(row.getString("date")).isBefore(LocalDate.now())||before.completed(key))&&!canonical(row).equals(canonical(next.opt(id)))) {
-          targets.put(key,new JSONObject(row.toString()));changed=true;
+          JSONObject protectedRow=new JSONObject(row.toString());
+          String oldMove=new JSONObject((String)edit.before.getOrDefault("moves","{}")).optString(key);
+          String newMove=new JSONObject((String)edit.after.getOrDefault("moves","{}")).optString(key);
+          if(!before.completed(key) && !newMove.isEmpty() && !newMove.equals(oldMove))
+            protectedRow.put("date",newMove);
+          targets.put(key,protectedRow);changed=true;
         }
       }
       if(changed){validateTargets(targets);edit.putString("protectedTargets",targets.toString());}

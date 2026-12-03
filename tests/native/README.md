@@ -47,3 +47,47 @@ These are Robolectric host renders, not installation, launch or S23 evidence.
 ## Home navigation and compact entry actions
 
 `HomeNavigationUiTest` checks all five navigation icons without a plan, direct Home navigation from setup and other tabs, recreation, default-font action fit at 360 × 780, fixed navigation with scrollable 1.6× text at 320 × 640, and the compact existing-plan hub. Renders include synthetic system insets. These are host checks; Samsung and physical-device acceptance remain separate.
+
+## Planned workout journeys
+
+The reminder, shorter-run and weekly recap fixtures live in
+`ReminderSetupUiTest`, `GpsRecordingTest` and `NativePlanningTest`. Run the native
+interaction tests from the repository root with JDK 21 and Android SDK 36.
+
+```sh
+./gradlew :app:testDebugUnitTest --tests app.rwun.ReminderSetupUiTest --tests app.rwun.GpsRecordingTest --tests app.rwun.NativePlanningTest
+```
+
+The shorter alternative reuses the native WorkoutFactory timed steps,
+WorkoutEngine and TrackingService. These are the integration points for the
+native portion of #53. A saved alternative uses the original session key and a
+distinct workout type. Cancel or discard leaves the session pending. Deleting
+the activity reopens the session, and undo restores its attribution. Time-only
+shorter activities retain an unknown distance.
+
+The weekly recap counts each workout in its original Monday–Sunday local week.
+A move shows the effective date while keeping that denominator. Recorded time
+and distance come from saved or explicitly matched activities. Dismiss hides
+that occurrence’s check-in and keeps the workout unresolved. The weekly
+check-in is entirely in-app.
+
+CI runs the reminder journey on its disposable API 35 upgrade emulator before
+seeding upgrade fixtures. To run it locally, start **a fresh disposable API 35
+AVD** and replace the serial below with that emulator’s serial. The fixture
+writes a synthetic plan and reminder preferences.
+
+```sh
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+adb -s emulator-5554 install app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5554 install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s emulator-5554 shell svc wifi disable
+adb -s emulator-5554 shell svc data disable
+adb -s emulator-5554 shell pm grant app.rwun android.permission.POST_NOTIFICATIONS
+adb -s emulator-5554 shell am instrument -w -e upgradePhase reminder app.rwun.test/app.rwun.SmokeInstrumentation
+```
+
+Require the explicit result `upgradeCheck=passed`. The test supplies the due
+time, posts via Android's notification manager and sends the posted content
+PendingIntent. Physical acceptance still requires scheduled lock-screen delivery,
+channel sound and privacy, locked-screen offline TTS transitions, real GPS
+distance and an in-place update on the S23.

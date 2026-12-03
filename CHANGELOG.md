@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- Open a due workout directly from its reminder, snooze once that day, or test the planned workouts notification channel from settings.
+- Preview and record a 10-, 15- or 20-minute timed easy alternative. History retains the original workout identity and the measured effort.
+- Review availability, move or let go of missed sessions, and see full and shorter completions in a local weekly recap.
+
 - Size the Home free activity actions from their measured viewport so a narrow window or inset can trigger stacking.
 
 - Keep recording when a run cannot yet be saved because GPS distance is missing. Confirm successful run saves explicitly before showing follow-up training choices.
