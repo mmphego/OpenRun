@@ -1161,13 +1161,13 @@ public final class MainActivity extends Activity {
                                 metrics == null ? 0 : metrics.benchmark());
                         JSONObject reflection=store.recordingReview(id,manageable.getSelectedItemPosition()==0?null:manageable.getSelectedItemPosition()==1,helpful.getSelectedItemPosition()==0?null:helpful.getSelectedItemPosition()==1);
                         if(id.startsWith("walk:"))store.addWalk(savedRecord,reflection);else store.add(savedRecord,reflection);
-                        Reminders.schedule(this);
                         if(!id.startsWith("walk:"))store.event("run_saved");
                         if (after != null) after.run();
+                        Reminders.schedule(this);
                         dialog.dismiss();
                         tab = "Progress";
                         render();
-                        if(id.startsWith("walk:")){walkProgress=true;performance=false;render();Reminders.schedule(this);new AlertDialog.Builder(this).setTitle("Walk saved").setMessage((savedDistance>0?"Your walking time and distance are saved separately from running. ":"Your walking time is saved. No distance was measured; use Correct walking distance if you know it. ")+(pain.isChecked()?"Your training hold is active.":"Your running plan is unchanged.")).setPositiveButton("Done",null).show();return;}
+                        if(id.startsWith("walk:")){walkProgress=true;performance=false;render();new AlertDialog.Builder(this).setTitle("Walk saved").setMessage((savedDistance>0?"Your walking time and distance are saved separately from running. ":"Your walking time is saved. No distance was measured; use Correct walking distance if you know it. ")+(pain.isChecked()?"Your training hold is active.":"Your running plan is unchanged.")).setPositiveButton("Done",null).show();return;}
                         String debrief=CoachingMemory.debrief(store);
                         if (!date.equals(LocalDate.now().toString())) {new AlertDialog.Builder(this).setTitle("Run saved").setMessage(debrief).setPositiveButton("Done",null).show();return;}
                         if(store.resting()&&!pain.isChecked()) {new AlertDialog.Builder(this).setTitle("Run saved").setMessage("Your training hold is still active.\n\n"+debrief).setPositiveButton("Done",null).show();return;}

@@ -8,6 +8,16 @@ public class GpsRecordingTest {
  @After public void stop(){service.discard();controller.destroy();}
  Location point(double metres,long offset){Location l=new Location(LocationManager.GPS_PROVIDER);l.setLatitude(-33.9);l.setLongitude(18.4+Math.toDegrees(metres/(6371000*Math.cos(Math.toRadians(-33.9)))));l.setAccuracy(10);l.setElapsedRealtimeNanos((start+offset)*1000000);l.setTime(epoch+offset);return l;}
  void advance(long offset){long delta=start+offset-SystemClock.elapsedRealtime();if(delta>0)ShadowSystemClock.advanceBy(Duration.ofMillis(delta));}
+ private void assertNextWorkoutAlarm(RunStore store) {
+  var next=store.plannedSessions().get(1);
+  var alarms=Shadows.shadowOf(app.getSystemService(AlarmManager.class)).getScheduledAlarms().stream()
+      .filter(a->a.operation!=null && Reminders.WORKOUT.equals(Shadows.shadowOf(a.operation).getSavedIntent().getAction()))
+      .toList();
+  assertEquals("Saving must arm one alarm for the next workout",1,alarms.size());
+  var alarm=alarms.get(0);
+  assertEquals(WorkoutReminders.ticket(store,next),Shadows.shadowOf(alarm.operation).getSavedIntent().getStringExtra("expectedWorkout"));
+  assertEquals(next.date().atTime(12,0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),alarm.triggerAtTime);
+ }
  @Test public void shorterEasyRunFromTodaySavesOnlyMeasuredActivity() throws Exception {
   service.discard();
   var store=new RunStore(app);
@@ -48,6 +58,7 @@ public class GpsRecordingTest {
    assertEquals(1.8,store.runs().get(0).km(),.01);
    assertEquals(901,store.runs().get(0).seconds());
    assertNull(Shadows.shadowOf(app.getSystemService(NotificationManager.class)).getNotification(WorkoutReminders.POST));
+   assertNextWorkoutAlarm(store);
    assertEquals(planned,store.plannedSessions());
    assertNull(WorkoutReminders.resolve(app,WorkoutReminders.ticket(store,planned.get(0)),LocalDate.now()));
   }
@@ -56,6 +67,9 @@ public class GpsRecordingTest {
   service.discard();
   var store=new RunStore(app);
   store.save(new PlanEngine.Config(4,2,12,5,LocalDate.now()));
+  var prefs=store.v103();
+  prefs.put("reminders",V103Data.reminderDefaults().put("workouts",true).put("workoutMinute",720));
+  store.v103(prefs);
   String key=store.planId()+":"+store.plannedSessions().get(0).id();
   store.checkpoint(new org.json.JSONObject().put("id",key).put("date",LocalDate.now().toString())
       .put("seconds",600).put("km",0).put("route","").put("workoutType",WorkoutFactory.SHORTER).toString());
@@ -68,6 +82,7 @@ public class GpsRecordingTest {
    assertEquals(1,store.runs().size());assertTrue(store.shorter(key));
    assertEquals(600,store.runs().get(0).seconds());assertEquals(0,store.runs().get(0).km(),0);
    assertTrue(store.checkpoint().isEmpty());
+   assertNextWorkoutAlarm(store);
    store.softDelete(key);assertFalse(store.completed(key));store.undoDelete();assertTrue(store.shorter(key));
   }
  }
