@@ -40,7 +40,14 @@ done
 "$booted" || { echo 'Emulator failed to boot'; exit 1; }
 adb -s emulator-5554 install build/upgrade/baseline.apk
 adb -s emulator-5554 install -t build/upgrade-test.apk
-for phase in seed verify; do
+phases=(seed verify)
+if [[ "${OPENRUN_REMINDER_JOURNEY:-}" == 1 ]]; then
+  adb -s emulator-5554 shell svc wifi disable
+  adb -s emulator-5554 shell svc data disable
+  adb -s emulator-5554 shell pm grant app.rwun android.permission.POST_NOTIFICATIONS
+  phases=(reminder seed verify)
+fi
+for phase in "${phases[@]}"; do
   if [ "$phase" = verify ]; then
     candidate=(release-assets/*.apk)
     # No uninstall, clear-data, downgrade or signature bypass is allowed.

@@ -68,7 +68,7 @@ public final class TrainingActivity extends Activity {
    Set<Integer> days=new HashSet<>();for(int i=0;i<weekdays.size();i++)if(weekdays.get(i).isChecked())days.add(i+1);
    ReminderPlan next=new ReminderPlan(!healthMovement&&movement.isChecked(),workouts.isChecked(),days,begin,finish,Integer.parseInt(interval.getSelectedItem().toString()),hour*60+minute);
    JSONObject value=new JSONObject().put("movement",next.movement()).put("workouts",next.workouts()).put("days",new JSONArray(days)).put("start",begin).put("end",finish).put("interval",next.interval()).put("workoutMinute",next.workoutMinute());
-   synchronized(RunStore.LOCK){JSONObject data=store.v103();data.put("reminders",value);store.v103(data);}
+   synchronized(RunStore.LOCK){JSONObject data=store.v103();JSONObject existing=data.optJSONObject("reminders");if(existing!=null)for(var keys=value.keys();keys.hasNext();){String key=keys.next();existing.put(key,value.get(key));}data.put("reminders",existing==null?value:existing);store.v103(data);}
    Reminders.schedule(this);DailyHealthJob.schedule(this);
    if((healthMovement||next.movement()||next.workouts())&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},103);
    else status.setText("Preferences saved. "+(healthMovement?"Health Connect movement settings remain in Movement & recovery.":next.movement()||next.workouts()?"Check notification status below.":"Scheduled reminders are off."));
@@ -78,6 +78,7 @@ public final class TrainingActivity extends Activity {
   body.addView(quietAction("Movement notification settings",false,()->{Reminders.channels(this);startActivity(Reminders.channelSettings(this,"movement"));}));
   body.addView(quietAction("Workout notification settings",false,()->{Reminders.channels(this);startActivity(Reminders.channelSettings(this,"workouts"));}));
   body.addView(quietAction("Open OpenRun notification settings",false,()->startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()))));
+  body.addView(quietAction("Send a test workout reminder",false,()->new AlertDialog.Builder(this).setMessage(WorkoutReminders.test(this)).setPositiveButton("Close",null).show()));
   body.addView(quietAction("Send a test reminder now",false,()->{Reminders.showTest(this);refreshNotificationStatus();}));
  }
  private void refreshNotificationStatus(){if(notification!=null)notification.setText(Reminders.notificationStatus(this,"movement")+"\n"+Reminders.notificationStatus(this,"workouts"));}

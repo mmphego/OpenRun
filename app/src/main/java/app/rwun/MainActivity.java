@@ -110,13 +110,30 @@ public final class MainActivity extends Activity {
       config = store.config();
       acceptDestination(getIntent());
       render();
+      openReminder(getIntent());
     } catch (RuntimeException e) {
       error(e);
     }
   }
 
+  private void offerWorkoutReminder(){
+    new AlertDialog.Builder(this).setTitle("Set a workout reminder?")
+        .setPositiveButton("Set a workout reminder",(d,w)->openTraining("reminders"))
+        .setNegativeButton("Not now",null).show();
+  }
+
+  private void openReminder(Intent intent) {
+    String ticket=intent.getStringExtra("workoutTicket");
+    if(ticket==null)return;
+    intent.removeExtra("workoutTicket");
+    var session=WorkoutReminders.resolve(this,ticket,LocalDate.now());
+    if(session==null){new AlertDialog.Builder(this).setMessage("This workout reminder is no longer current.").setPositiveButton("Close",null).show();return;}
+    detail(session);
+    if("move".equals(intent.getAction()))reschedule(session);
+  }
+
   private void acceptDestination(Intent intent){String destination=intent.getStringExtra("destination");if(destination!=null&&List.of("Run","Plan","Today","Profile","Calendar","Progress","Coach").contains(destination)){tab=destination;creatingPlan=false;if(destination.equals("Plan"))planSchedule=true;intent.removeExtra("destination");}}
-  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);acceptDestination(intent);render();if(tracker!=null)consumeCoachStart();}
+  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);acceptDestination(intent);render();openReminder(intent);if(tracker!=null)consumeCoachStart();}
   private void consumeCoachStart(){String id=getIntent().getStringExtra("coachStart");if(id==null)return;getIntent().removeExtra("coachStart");try{if(BeginnerProgramme.stageFromId(id)!=CoachingMemory.stage(store))throw new IllegalStateException("Beginner session changed; review it again.");prepareStart(id,0);if(tab.equals("Run"))render();}catch(RuntimeException e){error(e);}}
   private void openVoiceCoach(String screen){refreshFeatures=true;startActivity(new Intent(this,VoiceCoachActivity.class).putExtra("screen",screen));}
   private void openV1(String screen){refreshFeatures=true;startActivity(new Intent(this,V1Activity.class).putExtra("screen",screen));}
@@ -412,7 +429,7 @@ public final class MainActivity extends Activity {
 
   private void confirmRestart(){
     try{ensurePlanEditable();}catch(RuntimeException e){error(e);return;}
-    new AlertDialog.Builder(this).setTitle("Restart from week one?").setMessage("Your current goal and pace profile stay the same. The schedule starts today. Saved activities and any training hold are kept; moved and skipped sessions are reset.").setNegativeButton("Cancel",null).setPositiveButton("Restart plan",(d,w)->{try{store.restartPlan(LocalDate.now());config=store.config();week=0;planSchedule=true;render();}catch(RuntimeException e){error(e);}}).show();
+    new AlertDialog.Builder(this).setTitle("Restart from week one?").setMessage("Your current goal and pace profile stay the same. The schedule starts today. Saved activities and any training hold are kept; moved and skipped sessions are reset.").setNegativeButton("Cancel",null).setPositiveButton("Restart plan",(d,w)->{try{store.restartPlan(LocalDate.now());Reminders.schedule(this);config=store.config();week=0;planSchedule=true;render();}catch(RuntimeException e){error(e);}}).show();
   }
 
   private EditText draftField(String label,String value,java.util.function.Consumer<String> changed){
@@ -460,7 +477,7 @@ public final class MainActivity extends Activity {
       content.addView(text("WEEK ONE PREVIEW",12,false));for(var session:preferences.generate(next,profile))if(session.date().isBefore(next.start().plusDays(7))){LinearLayout run=card();run.addView(text(session.title(),18,true));run.addView(text(session.date().format(DateTimeFormatter.ofPattern("EEE, d MMM"))+" · "+PlanEngine.distance(session.km()),15,false));}
       if(config!=null)content.addView(text("Saving replaces the current schedule, including moved and skipped workouts and race details. The replacement is active; saved activities and recovery holds are kept.",15,false));
       content.addView(text("These rule-based plans use conservative progression; they have not been validated as equivalent to professional coaching. Your existing activity history is kept.",13,false));
-      content.addView(button("Build my plan",()->{ensurePlanEditable();if(creatingPlan&&!editPlanFingerprint.equals(store.proposalFingerprint()))throw new IllegalStateException("Your plan or activity history changed. Reopen the plan builder to review it again.");store.createPlan(next,profile,preferences);store.event("plan_created");config=store.config();creatingPlan=false;planSchedule=true;week=0;tab="Plan";render();}));return;
+      content.addView(button("Build my plan",()->{ensurePlanEditable();if(creatingPlan&&!editPlanFingerprint.equals(store.proposalFingerprint()))throw new IllegalStateException("Your plan or activity history changed. Reopen the plan builder to review it again.");boolean firstPlan=store.config()==null;store.createPlan(next,profile,preferences);Reminders.schedule(this);store.event("plan_created");config=store.config();creatingPlan=false;planSchedule=true;week=0;tab="Plan";render();if(firstPlan)offerWorkoutReminder();}));return;
     }
     content.addView(button("Continue",()->{
       if(setupStep==1){double volume=Double.parseDouble(draftVolume);if(!Double.isFinite(volume)||volume<4||volume>120)throw new IllegalArgumentException("Weekly distance must be between 4 and 120 km.");draftProfile();}
@@ -675,7 +692,7 @@ public final class MainActivity extends Activity {
           button(
               "Unskip workout",
               () -> {
-                store.skip(key(session), false);
+                store.skip(key(session), false);Reminders.schedule(this);
                 detail(session);
               }));
       return;
@@ -685,7 +702,7 @@ public final class MainActivity extends Activity {
         button(
             "Skip workout",
             () -> {
-              store.skip(key(session), true);
+              store.skip(key(session), true);Reminders.schedule(this);
               render();
             }));
     if (session.date().isAfter(LocalDate.now())) {
@@ -1569,7 +1586,7 @@ public final class MainActivity extends Activity {
       if(result==RESULT_OK&&start!=null)showUpdatedTrainingWeek(LocalDate.parse(start));
       return;
     }
-    if(request==207){if(result==RESULT_OK){creatingPlan=false;setupStep=0;tab="Plan";planSchedule=true;config=store.config();week=0;render();}return;}
+    if(request==207){if(result==RESULT_OK){creatingPlan=false;setupStep=0;tab="Plan";planSchedule=true;config=store.config();week=0;render();if(data!=null&&data.getBooleanExtra("offerWorkoutReminder",false))offerWorkoutReminder();}return;}
     super.onActivityResult(request, result, data);
     if (result != RESULT_OK || data == null || data.getData() == null) return;
     Uri uri = data.getData();

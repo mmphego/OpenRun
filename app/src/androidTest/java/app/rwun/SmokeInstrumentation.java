@@ -38,6 +38,43 @@ public final class SmokeInstrumentation extends Instrumentation {
     }
   }
 
+  private boolean hasText(android.view.View view,String text){
+    if(view instanceof android.widget.TextView label && text.contentEquals(label.getText()))return true;
+    if(view instanceof android.view.ViewGroup children)
+      for(int i=0;i<children.getChildCount();i++)if(hasText(children.getChildAt(i),text))return true;
+    return false;
+  }
+
+  private void reminderJourney() throws Exception {
+    Context context=getTargetContext();
+    RunStore store=new RunStore(context);
+    if(store.config()!=null || !store.runs().isEmpty())throw new IllegalStateException("Requires fresh disposable emulator");
+    var today=LocalDate.now();
+    store.save(new PlanEngine.Config(4,2,12,5,today));
+    var sessions=store.plannedSessions();
+    var due=sessions.get(0);
+    var prefs=store.v103();
+    prefs.put("reminders",V103Data.reminderDefaults().put("workouts",true).put("workoutMinute",720));
+    store.v103(prefs);
+    Reminders.channels(context);
+    var noon=today.atTime(12,0).atZone(java.time.ZoneId.systemDefault());
+    WorkoutReminders.receive(context,new Intent(Reminders.WORKOUT),noon);
+    var posted=java.util.Arrays.stream(context.getSystemService(android.app.NotificationManager.class).getActiveNotifications())
+        .filter(n->n.getId()==WorkoutReminders.POST).findFirst().orElseThrow().getNotification();
+    check(due.title().contentEquals(posted.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)),"due session title");
+    var monitor=addMonitor(MainActivity.class.getName(),null,false);
+    posted.contentIntent.send();
+    var activity=waitForMonitorWithTimeout(monitor,10000);
+    check(activity!=null,"notification opened workout");
+    waitForIdleSync();
+    runOnMainSync(()->{
+      if(!hasText(activity.getWindow().getDecorView(),PlanEngine.distance(due.km())+" main set · "+today))
+        throw new AssertionError("Expected exact due workout details");
+      activity.finish();
+    });
+    check(store.checkpoint().isEmpty() && store.runs().isEmpty(),"preview did not record");
+  }
+
   private int assertions;
   private String upgradePhase="";
 
@@ -52,7 +89,7 @@ public final class SmokeInstrumentation extends Instrumentation {
   public void onStart() {
     if(!upgradePhase.isEmpty()){
       Bundle upgradeResult=new Bundle();
-      try{upgradeData(upgradePhase);upgradeResult.putString("upgradeCheck","passed");finish(-1,upgradeResult);}
+      try{if(upgradePhase.equals("reminder"))reminderJourney();else upgradeData(upgradePhase);upgradeResult.putString("upgradeCheck","passed");finish(-1,upgradeResult);}
       catch(Exception error){upgradeResult.putString("upgradeCheck","failed: "+error);finish(1,upgradeResult);}
       return;
     }
