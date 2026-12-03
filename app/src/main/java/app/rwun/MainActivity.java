@@ -51,6 +51,8 @@ public final class MainActivity extends Activity {
   private PlanEngine.Config config;
   private LinearLayout root, content;
   private int week;
+  private int shorterMinutes;
+  private String shorterReview="";
   private String tab = "Today", pendingId = "";
   private double pendingTarget;
   private TrackingService tracker;
@@ -102,6 +104,7 @@ public final class MainActivity extends Activity {
       }
       calendarStart=LocalDate.parse(state.getString("calendarStart",calendarStart.toString()));
       tab = state.getString("tab", "Today");
+      shorterMinutes=state.getInt("shorterMinutes");shorterReview=state.getString("shorterReview","");
       pendingId = state.getString("pendingId", "");
       pendingTarget = state.getDouble("pendingTarget");
       exportingRoute = state.getString("exportingRoute", "");
@@ -176,6 +179,7 @@ public final class MainActivity extends Activity {
     out.putInt("draftLongDay",draftLongDay.getValue());
     out.putBoolean("performance",performance);out.putBoolean("walkMode",walkMode);out.putBoolean("walkProgress",walkProgress);out.putBoolean("exportingWalk",exportingWalk);out.putString("calendarStart",calendarStart.toString());
     out.putString("tab", tab);
+    out.putInt("shorterMinutes",shorterMinutes);out.putString("shorterReview",shorterReview);
     out.putString("pendingId", pendingId);
     out.putDouble("pendingTarget", pendingTarget);
     out.putString("exportingRoute", exportingRoute);
@@ -527,7 +531,7 @@ public final class MainActivity extends Activity {
     hero.addView(text(heading,12,true));
     hero.addView(text(next==null?"A little movement counts.":next.title(),28,true));
     hero.addView(text(next==null?"Choose a run, a walk, or a few minutes on your walking pad.":PlanEngine.distance(next.km())+" · "+next.date().format(DateTimeFormatter.ofPattern("EEE, d MMM")),16,false));
-    if(next!=null)hero.addView(button("View workout",()->detail(next)));
+    if(next!=null){hero.addView(button("View workout",()->detail(next)));shorterAction(hero,next);}
     freeActivityActions();
     planOverview();
     coachPreview();
@@ -656,6 +660,32 @@ public final class MainActivity extends Activity {
     content.addView(button("My week changed",()->openTraining("week")));
   }
 
+  private void shorterAction(LinearLayout parent, PlanEngine.Session session){
+    if(!session.date().equals(LocalDate.now()) || store.resting() || store.planPaused() ||
+        store.completed(key(session)) || store.skipped(key(session)) || store.indoorPending() ||
+        !store.checkpoint().isEmpty() || tracker!=null && tracker.active())return;
+    parent.addView(button("I have less time",()->{
+      clearContent();
+      content.addView(text(session.title()+" · "+PlanEngine.distance(session.km())+" planned",22,true));
+      String reviewed=store.proposalFingerprint();
+      boolean available=false;
+      for(int budget:List.of(10,15,20)){
+        if(!WorkoutFactory.supportsShorter(session,store.profile(),budget))continue;
+        available=true;
+        content.addView(button(budget+" min",()->{
+          clearContent();
+          content.addView(text(session.title()+" · "+PlanEngine.distance(session.km())+" originally planned",22,true));
+          for(var phase:WorkoutFactory.shorter(session,store.profile(),budget).steps())
+            content.addView(text((phase.seconds()/60)+" min · "+phase.title(),18,false));
+          content.addView(button("Start",()->prepareStart(key(session),0,budget,reviewed)));
+          content.addView(button("Cancel",this::render));
+        }));
+      }
+      if(!available){content.addView(text("Choose another day for this workout.",16,false));content.addView(button("Reschedule workout",()->reschedule(session)));}
+      content.addView(button("Cancel",this::render));
+    }));
+  }
+
   private void detail(PlanEngine.Session session) {
     clearContent();
     content.addView(button("Back", this::render));
@@ -683,7 +713,7 @@ public final class MainActivity extends Activity {
             14,
             false));
     if (store.completed(key(session))) {
-      content.addView(text("Workout saved", 20, true));
+      content.addView(text(store.shorter(key(session))?WorkoutFactory.SHORTER:"Workout saved", 20, true));
       return;
     }
     if (store.skipped(key(session))) {
@@ -697,6 +727,7 @@ public final class MainActivity extends Activity {
               }));
       return;
     }
+    shorterAction(content,session);
     content.addView(button("Reschedule workout", () -> reschedule(session)));
     content.addView(
         button(
@@ -795,7 +826,9 @@ public final class MainActivity extends Activity {
       default:return true;
     }
   }
-  private void prepareStart(String id,double target){
+  private void prepareStart(String id,double target){prepareStart(id,target,0,"");}
+  private void prepareStart(String id,double target,int budget,String reviewed){
+    shorterMinutes=budget;shorterReview=reviewed;
     if(startingRun){tab="Run";render();return;}
     if(store.planPaused()&&id.startsWith(store.planId()+":"))throw new IllegalStateException("Resume your plan before starting a planned workout.");
     if(store.skipped(id))throw new IllegalStateException("Unskip this workout before starting it.");
@@ -811,7 +844,7 @@ public final class MainActivity extends Activity {
     if(startingRun||!canStartRun())return;
     if(store.skipped(pendingId))throw new IllegalStateException("Unskip this workout before starting it.");
     startRequest=UUID.randomUUID().toString();startDeadline=SystemClock.elapsedRealtime()+10000;startingRun=true;
-    try{startForegroundService(new Intent(this,TrackingService.class).setAction("START").putExtra("id",pendingId).putExtra("target",pendingTarget).putExtra("request",startRequest));}
+    try{startForegroundService(new Intent(this,TrackingService.class).setAction("START").putExtra("id",pendingId).putExtra("target",pendingTarget).putExtra("shorterMinutes",shorterMinutes).putExtra("shorterReview",shorterReview).putExtra("request",startRequest));}
     catch(RuntimeException failure){startingRun=false;throw failure;}
     tab="Run";render();handler.postDelayed(()->{if(bound&&!isFinishing())confirmRunStart();},300);
   }
@@ -831,7 +864,7 @@ public final class MainActivity extends Activity {
     super.onRequestPermissionsResult(request, permissions, results);
     if (request == 100) {
       if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
-          == PackageManager.PERMISSION_GRANTED) {try{prepareStart(pendingId, pendingTarget);}catch(RuntimeException e){error(e);}}
+          == PackageManager.PERMISSION_GRANTED) {try{prepareStart(pendingId,pendingTarget,shorterMinutes,shorterReview);}catch(RuntimeException e){error(e);}}
       else new AlertDialog.Builder(this).setTitle("Precise location is needed")
         .setMessage("Your session has not started. In App permissions → Location, allow access while using OpenRun and enable precise location. Return here to continue starting your "+(walkMode?"walk.":"run."))
         .setNegativeButton("Not now",null).setPositiveButton("Open app permissions",(d,w)->{try{resumeRunFromSettings=true;startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}catch(ActivityNotFoundException|SecurityException e){resumeRunFromSettings=false;error(new IllegalStateException("Open Android Settings → Apps → OpenRun → Permissions → Location manually, then try again."));}}).show();
@@ -867,7 +900,7 @@ public final class MainActivity extends Activity {
               () -> {
                 TrackingService recording = tracker;
                 RunStore.Run preview = recording.pending(5, 2, false);
-                validateRecording(preview.sessionId(), preview.km(), preview.seconds());
+                validateRecording(preview.sessionId(), preview.km(), preview.seconds(), WorkoutFactory.SHORTER.equals(preview.workoutType()));
                 recording.freeze();
                 RunStore.Run r = recording.pending(5, 2, false);
                 feedback(
@@ -960,10 +993,10 @@ public final class MainActivity extends Activity {
     }
   }
 
-  private static void validateRecording(String id, double km, long seconds) {
+  private static void validateRecording(String id, double km, long seconds,boolean shorter) {
     if (seconds <= 0)
       throw new IllegalArgumentException("Record at least one second before saving.");
-    if (km == 0 && !id.startsWith("walk:"))
+    if (km == 0 && !id.startsWith("walk:") && !shorter)
       throw new IllegalArgumentException(
           "GPS has not measured any distance yet. Resume if paused, then wait for GPS and move outdoors.");
     if (!Double.isFinite(km) || km < 0 || km > 250 || seconds > 180000)
@@ -994,10 +1027,12 @@ public final class MainActivity extends Activity {
       double target,
       Runnable after,
       RunStore.Run metrics) {
-    validateRecording(id, km, seconds);
+    String workoutType=metrics==null?recoveredWorkoutType(id):metrics.workoutType();
+    validateRecording(id, km, seconds,WorkoutFactory.SHORTER.equals(workoutType));
     LinearLayout form = column();
     form.setPadding(dp(20), dp(12), dp(20), 0);
     final String savedRoute=id.startsWith("walk:")&&!route.isEmpty()&&!getFileStreamPath(route).isFile()?"":route;
+    if(km==0 && WorkoutFactory.SHORTER.equals(workoutType))form.addView(text("Distance unavailable · recorded time "+duration(seconds),16,true));
     final EditText knownWalkDistance;
     if(id.startsWith("walk:")) {
       form.addView(text("Known distance in km · optional",15,true));
@@ -1059,13 +1094,14 @@ public final class MainActivity extends Activity {
                                 savedRoute,
                                 hr,
                                 seconds,
-                                metrics == null ? recoveredWorkoutType(id) : metrics.workoutType(),
+                                workoutType,
                                 metrics == null ? 0 : metrics.qualityKm(),
                                 metrics == null ? 0 : metrics.qualitySeconds(),
                                 metrics == null ? 0 : metrics.targetPace(),
                                 metrics == null ? 0 : metrics.benchmark());
                         JSONObject reflection=store.recordingReview(id,manageable.getSelectedItemPosition()==0?null:manageable.getSelectedItemPosition()==1,helpful.getSelectedItemPosition()==0?null:helpful.getSelectedItemPosition()==1);
                         if(id.startsWith("walk:"))store.addWalk(savedRecord,reflection);else store.add(savedRecord,reflection);
+                        Reminders.schedule(this);
                         if(!id.startsWith("walk:"))store.event("run_saved");
                         if (after != null) after.run();
                         dialog.dismiss();
@@ -1210,6 +1246,7 @@ public final class MainActivity extends Activity {
     TextView title=ProgressViews.label(this,ProgressViews.title(run),28,ink,true);content.addView(title);
     content.addView(ProgressViews.label(this,ProgressViews.date(run,activityStarted(run)),15,palette.muted,false));
     content.addView(ProgressViews.label(this,ProgressViews.source(this,run.source())+" · "+ProgressViews.workoutType(run.workoutType()),13,green,false));
+    if(WorkoutFactory.SHORTER.equals(run.workoutType()))for(var session:store.plannedSessions())if(key(session).equals(run.sessionId()))content.addView(text(session.title()+" · "+PlanEngine.distance(session.km())+" originally planned",16,false));
     LinearLayout route=column();route.setPadding(dp(16),dp(12),dp(16),dp(12));route.setBackground(UiKit.shape(this,palette.surface,16));
     LinearLayout.LayoutParams routeSpace=new LinearLayout.LayoutParams(-1,-2);routeSpace.setMargins(0,dp(16),0,dp(16));content.addView(route,routeSpace);
     TextView routeStatus=ProgressViews.label(this,run.routeFile().isEmpty()?"Route unavailable":"Loading GPS route…",16,ink,true);route.addView(routeStatus);
@@ -1387,7 +1424,7 @@ public final class MainActivity extends Activity {
     }
     for(int i=0;i<7;i++){
       LocalDate date=calendarStart.plusDays(i);LinearLayout day=card();day.addView(text(date.format(DateTimeFormatter.ofPattern("EEE, d MMM"))+(date.equals(LocalDate.now())?" · TODAY":""),15,true));int count=0;
-      for(var session:sessions())if(session.date().equals(date)&&!store.skipped(key(session))){count++;boolean done=store.completed(key(session));row(day,R.drawable.ic_directions_run,session.title(),(done?"Completed · ":"Planned · ")+PlanEngine.distance(session.km()),()->detail(session));}
+      for(var session:sessions())if(session.date().equals(date)&&!store.skipped(key(session))){count++;boolean done=store.completed(key(session));row(day,R.drawable.ic_directions_run,session.title(),(done?(store.shorter(key(session))?WorkoutFactory.SHORTER+" · ":"Completed · "):"Planned · ")+PlanEngine.distance(session.km())+" planned",()->detail(session));}
       for(var run:store.runs())if(run.date().equals(date.toString())){count++;day.addView(text("Saved run · "+activityDistance(run.km())+" · "+duration(run.seconds()),14,false));}
       for(var other:store.otherActivities())if(other.date().equals(date)){count++;day.addView(text(other.type()+" · "+other.minutes()+" min · "+(other.completed()?"completed":"planned"),14,false));}
       if(count==0)day.addView(text(config==null?"No activity":"Rest & recovery",15,false));
@@ -1470,7 +1507,7 @@ public final class MainActivity extends Activity {
     if(!tab.equals("Today")){tab="Today";render();return;}super.onBackPressed();
   }
 
-  @Override protected void onResume(){super.onResume();if(store!=null&&resumeRunFromSettings){resumeRunFromSettings=false;tab="Run";if(gpsEnabled()&&checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED){try{prepareStart(pendingId,pendingTarget);}catch(RuntimeException e){error(e);}}else{render();Toast.makeText(this,"Run has not started. Enable device Location and precise location permission, then try again.",Toast.LENGTH_LONG).show();}return;}if(store!=null)Reminders.schedule(this);if(store!=null&&refreshFeatures){refreshFeatures=false;config=store.config();render();}else if(store!=null&&subpage.equals("Health"))healthConnect();}
+  @Override protected void onResume(){super.onResume();if(store!=null&&resumeRunFromSettings){resumeRunFromSettings=false;tab="Run";if(gpsEnabled()&&checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED){try{prepareStart(pendingId,pendingTarget,shorterMinutes,shorterReview);}catch(RuntimeException e){error(e);}}else{render();Toast.makeText(this,"Run has not started. Enable device Location and precise location permission, then try again.",Toast.LENGTH_LONG).show();}return;}if(store!=null)Reminders.schedule(this);if(store!=null&&refreshFeatures){refreshFeatures=false;config=store.config();render();}else if(store!=null&&subpage.equals("Health"))healthConnect();}
 
   private void wearable() {
     dashboard = null;

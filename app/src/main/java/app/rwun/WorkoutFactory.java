@@ -74,6 +74,27 @@ public final class WorkoutFactory {
     return Integer.parseInt(match.group(2))<60&&seconds>=180&&seconds<=1800?seconds:0;
   }
 
+  public static Workout shorter(PlanEngine.Session session,PaceProfile profile,int minutes) {
+    if(!supportsShorter(session,profile,minutes))throw new IllegalArgumentException("Choose a shorter easy run or reschedule this workout.");
+    int bookend=minutes==10?2:3;
+    return new Workout(List.of(timed("Warm-up",bookend*60),
+        new Step("Easy conversational run",PaceProfile.Zone.EASY,0,(minutes-2*bookend)*60,PaceProfile.Range.effort()),
+        timed("Cool-down",bookend*60)));
+  }
+
+  static final String SHORTER = "Completed shorter version";
+
+  static boolean supportsShorter(PlanEngine.Session session,PaceProfile profile,int minutes) {
+    if(session==null || !session.title().equals("Easy run") || !List.of(10,15,20).contains(minutes))return false;
+    var workout=create(session,profile);
+    double seconds=0;
+    for(var step:workout.steps()){
+      if(step.metres()>0 && !step.pace().defined())return true;
+      seconds+=step.seconds()+step.metres()/1000*step.pace().fastSeconds();
+    }
+    return minutes*60<seconds;
+  }
+
   public static Workout free() {
     return new Workout(
         List.of(new Step(FREE_RUN_TITLE, PaceProfile.Zone.EASY, 0, 0, PaceProfile.Range.effort())));

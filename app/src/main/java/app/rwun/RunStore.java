@@ -302,6 +302,10 @@ final class RunStore {
     return result;
    }}
 
+  boolean shorter(String id) {
+    return runs().stream().anyMatch(r->r.sessionId().equals(id) && "Completed shorter version".equals(r.workoutType()));
+  }
+
   boolean completed(String id) {
     if(id.startsWith("walk:")){JSONArray rows=walks();for(int i=0;i<rows.length();i++)if(rows.optJSONObject(i).optString("id").equals(id))return true;}
     if(runs().stream().anyMatch(r->r.sessionId().equals(id)))return true;
@@ -354,7 +358,7 @@ final class RunStore {
   void add(Run r){add(r,null);}
   void add(Run r,JSONObject review) { synchronized(LOCK) {
     if (!Double.isFinite(r.km())
-        || r.km() <= 0
+        || r.km() < 0 || r.km() == 0 && !"Completed shorter version".equals(r.workoutType())
         || r.km() > 250
         || r.seconds() < 1
         || r.seconds() > 180000
@@ -899,7 +903,7 @@ final class RunStore {
           || !ids.add(id)
           || !Double.isFinite(r.getDouble("km"))
           || r.getDouble("km") < 0
-          || (r.getDouble("km") == 0 && !(id.startsWith("health:") && r.has("distanceKnown") && !r.getBoolean("distanceKnown")))
+          || (r.getDouble("km") == 0 && !((id.startsWith("health:") || "Completed shorter version".equals(r.optString("workoutType"))) && r.has("distanceKnown") && !r.getBoolean("distanceKnown")))
           || r.getDouble("km") > 250
           || r.getInt("minutes") < 1
           || r.getInt("minutes") > 3000
