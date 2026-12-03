@@ -698,6 +698,43 @@ final class RunStore {
     try{JSONArray rows=new JSONArray(saved);List<PlanEngine.Session> out=new ArrayList<>();for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);out.add(new PlanEngine.Session(row.getString("id"),LocalDate.parse(row.getString("date")),row.getString("title"),row.getDouble("km"),row.getString("instructions")));}return out;}catch(Exception e){throw new IllegalStateException("Saved training schedule could not be read",e);}
   }
 
+  record WeekEntry(PlanEngine.Session session,LocalDate original,String status,Run activity) {}
+
+  List<WeekEntry> weekEntries(LocalDate monday, LocalDate today) {
+    synchronized(LOCK){
+      if(config()==null)return List.of();
+      Map<String,LocalDate> originals=new HashMap<>();
+      for(var session:generated(config()))originals.put(session.id(),session.date());
+      Map<String,Run> recorded=new HashMap<>();
+      JSONObject matches=v103().optJSONObject("matches");
+      for(var run:runs()){
+        recorded.put(run.sessionId(),run);
+        if(matches!=null && matches.has(run.sessionId()))recorded.put(matches.optString(run.sessionId()),run);
+      }
+      List<WeekEntry> entries=new ArrayList<>();
+      for(var session:plannedSessions()){
+        LocalDate original=originals.get(session.id());
+        if(original.isBefore(monday)||!original.isBefore(monday.plusWeeks(1)))continue;
+        String id=planId()+":"+session.id();
+        Run actual=recorded.get(id);
+        boolean shorter=actual!=null && actual.sessionId().equals(id) && "Completed shorter version".equals(actual.workoutType());
+        String status=shorter?"Completed shorter version":actual!=null?"Completed":skipped(id)?"Skipped":
+            session.date().isBefore(today)?"Not yet resolved":"Scheduled";
+        entries.add(new WeekEntry(session,original,status,actual));
+      }
+      return entries;
+    }
+  }
+
+  void skipReviewed(String fingerprint,String id){
+    synchronized(LOCK){
+      requirePreview(fingerprint);
+      if(completed(id)||skipped(id)||resting()||planPaused()||!checkpoint().isEmpty()||indoorPending())
+        throw new IllegalStateException("Review the current plan before changing this workout.");
+      skip(id,true);
+    }
+  }
+
   List<PlanEngine.Session> plannedSessions() {
     PlanEngine.Config c = config();
     if (c == null) return List.of();
@@ -736,7 +773,7 @@ final class RunStore {
   private PreferenceEdit moveEdit(String id,LocalDate date) {
     if(!checkpoint().isEmpty()||indoorPending())throw new IllegalStateException("Finish or recover the pending recording first.");
     var original=plannedSessions().stream().filter(s->(planId()+":"+s.id()).equals(id)).findFirst().orElseThrow(()->new IllegalArgumentException("Workout is no longer in this plan."));
-    if(original.date().isBefore(LocalDate.now()))throw new IllegalArgumentException("Past workouts cannot be rescheduled.");
+    if(original.date().isBefore(LocalDate.now()) && (resting()||planPaused()||skipped(id)))throw new IllegalArgumentException("Review your plan before moving this workout.");
     if (date.isBefore(LocalDate.now())
         || date.isBefore(config().start())
         || !date.isBefore(config().start().plusWeeks(config().weeks())))
@@ -754,7 +791,13 @@ final class RunStore {
     } catch (JSONException e) {
       throw new IllegalStateException(e);
     }
-    return new PreferenceEdit(preferences).putString("moves",moves.toString());
+    PreferenceEdit edit=new PreferenceEdit(preferences).putString("moves",moves.toString());
+    JSONObject targets=object("protectedTargets");
+    if(targets.has(id)){
+      try{targets.getJSONObject(id).put("date",date.toString());}catch(JSONException e){throw new IllegalStateException(e);}
+      edit.putString("protectedTargets",targets.toString());
+    }
+    return edit;
   }
 
   PaceInsights.Suggestion paceSuggestion() {

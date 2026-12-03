@@ -518,6 +518,64 @@ public final class MainActivity extends Activity {
     Button walk=button("Start free walk",this::chooseWalk);
     content.addView(UiKit.actionPair(this,run,walk));
   }
+  private void openWeek(){
+    showWeek(LocalDate.now().with(DayOfWeek.MONDAY));
+  }
+
+  private void showWeek(LocalDate monday){
+    clearContent();
+    header("This week",this::render);
+    LocalDate today=LocalDate.now();
+    content.addView(text("Week of "+monday,24,true));
+    var entries=store.weekEntries(monday,today);
+    long full=entries.stream().filter(e->e.status().equals("Completed")).count();
+    long shorter=entries.stream().filter(e->e.status().equals(WorkoutFactory.SHORTER)).count();
+    if(entries.isEmpty())content.addView(text("No runs planned for this week.",18,true));
+    else content.addView(text("You made time for "+(full+shorter)+" of "+entries.size()+" planned runs · "+shorter+" shorter",20,true));
+    content.addView(text("Each run counts in its originally scheduled week.",14,false));
+    if(store.config()!=null){
+      if(store.planPaused()||store.resting())content.addView(text("Your training plan is paused.",16,true));
+      else if(monday.equals(today.with(DayOfWeek.MONDAY)))content.addView(button("Review availability",()->openTraining("week")));
+    }
+    for(var entry:entries){
+      var session=entry.session();
+      String id=key(session);
+      LinearLayout row=card();
+      row.addView(text(session.title()+" · "+session.date(),18,true));
+      row.addView(text(entry.status()+" · "+PlanEngine.distance(session.km())+" planned",15,false));
+      if(entry.activity()!=null){
+        var actual=entry.activity();
+        row.addView(text("Recorded · "+ProgressViews.time(actual.seconds())+" · "+(actual.km()>0?ProgressViews.distance(actual.km()):"Distance unavailable"),15,false));
+      }
+      if(!entry.original().equals(session.date()))row.addView(text("Moved from "+entry.original(),15,false));
+      if(!entry.status().equals("Not yet resolved") || store.planPaused() || store.resting() ||
+          store.indoorPending() || !store.checkpoint().isEmpty())continue;
+      String dismissed=id+"@"+session.date();
+      if(getSharedPreferences("week-check-in",MODE_PRIVATE).getBoolean(dismissed,false))continue;
+      row.addView(text("That day didn’t fit. What works now?",15,false));
+      if(nextOpenDay(session)!=null)row.addView(button("Find another day",()->reschedule(session)));
+      else row.addView(text("No open day remains in this plan.",15,false));
+      row.addView(button("Let this one go",()->{
+        String reviewed=store.proposalFingerprint();
+        new AlertDialog.Builder(this).setTitle("Skip this workout?").setMessage(session.title()+" · "+session.date()+". Future workouts keep their planned distances.")
+          .setNegativeButton("Keep workout",null).setPositiveButton("Skip workout",(dialog,which)->{
+            try{store.skipReviewed(reviewed,id);Reminders.schedule(this);showWeek(monday);}catch(RuntimeException error){error(error);}
+          }).show();
+      }));
+      row.addView(button("Dismiss",()->{getSharedPreferences("week-check-in",MODE_PRIVATE).edit().putBoolean(dismissed,true).apply();showWeek(monday);}));
+    }
+    content.addView(button("Previous week",()->showWeek(monday.minusWeeks(1))));
+    content.addView(button("Next week",()->showWeek(monday.plusWeeks(1))));
+  }
+
+  private LocalDate nextOpenDay(PlanEngine.Session session){
+    Set<LocalDate> taken=new HashSet<>();
+    for(var other:store.plannedSessions())if(!other.id().equals(session.id())&&!store.skipped(key(other)))taken.add(other.date());
+    for(LocalDate day=LocalDate.now();day.isBefore(config.start().plusWeeks(config.weeks()));day=day.plusDays(1))
+      if(!taken.contains(day))return day;
+    return null;
+  }
+
   private void today() {
     content.addView(text("Your training, today.",30,true));
     LocalDate date=LocalDate.now();
@@ -531,6 +589,7 @@ public final class MainActivity extends Activity {
     hero.addView(text(heading,12,true));
     hero.addView(text(next==null?"A little movement counts.":next.title(),28,true));
     hero.addView(text(next==null?"Choose a run, a walk, or a few minutes on your walking pad.":PlanEngine.distance(next.km())+" · "+next.date().format(DateTimeFormatter.ofPattern("EEE, d MMM")),16,false));
+    content.addView(button("This week",this::openWeek));
     if(next!=null){hero.addView(button("View workout",()->detail(next)));shorterAction(hero,next);}
     freeActivityActions();
     planOverview();
@@ -771,7 +830,8 @@ public final class MainActivity extends Activity {
       throw new IllegalStateException(
           "This plan has ended. Create a new plan to schedule future runs.");
     String moveFingerprint=store.proposalFingerprint();
-    LocalDate date = session.date();
+    LocalDate date = session.date().isBefore(LocalDate.now())?nextOpenDay(session):session.date();
+    if(date==null)throw new IllegalStateException("No open day remains in this plan.");
     DatePickerDialog dialog =
         new DatePickerDialog(
             this,
@@ -1189,6 +1249,7 @@ public final class MainActivity extends Activity {
       progressActivityId="";
     }
     content.addView(UiKit.tabs(this,palette,new String[]{"Runs","Walks","Performance"},walkProgress?1:performance?2:0,index->{walkProgress=index==1;performance=index==2;render();}));
+    content.addView(button("This week",this::openWeek));
     if(walkProgress){walkingProgress();return;}
     if(performance){performance();return;}
     store.purgeUndo(this,false);
