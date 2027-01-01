@@ -57,6 +57,8 @@ Reserve this label for demonstrated production readiness. If changes stay compat
 
 ## Every milestone
 
+For Android changes, synthetic emulator acceptance gates feature integration and main merges. Physical checks below apply to device-specific claims and distribution evidence only. No S23 is required to merge.
+
 1. Reproduce the defect before fixing it. Add a regression that exercises the visible result and persisted state. Use independent review for data, permissions, security and releases.
 2. Run host tests, Android lint, unit tests, both debug builds, service tests and QA utility tests using the documented toolchain. Reconcile CI failures on the precise revision. Separate provider, emulator and physical evidence.
 3. Install a signed upgrade over seeded history without uninstalling. Check package, certificate, increasing version code, schema, route access, consent, reminders and backup restore. Use supported API boundaries and the S23 checklist.

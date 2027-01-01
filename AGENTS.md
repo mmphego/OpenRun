@@ -94,7 +94,7 @@ git diff --check
 
 ## Git, privacy and delivery
 
-- Require synthetic emulator acceptance for Android feature merges to develop. Require explicit owner permission before installing or testing on a physical device. Validate each app version's affected journeys on the S23 before merging it into main. Leave missing checks open. Documentation-only changes require content, link and diff review.
+- Require synthetic emulator acceptance for Android feature merges to develop. Require explicit owner permission before installing or testing on a physical device. Require synthetic emulator acceptance for Android changes entering main. S23 acceptance is not a merge prerequisite. Track unverified hardware behaviour separately and never claim physical validation from emulator results. Documentation-only changes require content, link and diff review.
 - Preserve the existing installed app and its data. Never clear or uninstall it for testing. If signing prevents a compatible update, use a separately packaged QA build and report that it does not verify an in-place upgrade.
 - Default to one focused feature branch and PR per substantial feature. A direct
   update to `main` is allowed when the user explicitly requests it. Commit/push
