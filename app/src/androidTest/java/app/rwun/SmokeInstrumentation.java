@@ -103,6 +103,29 @@ public final class SmokeInstrumentation extends Instrumentation {
       activity.finish();
     });
     check(store.checkpoint().isEmpty() && store.runs().isEmpty(),"preview did not record");
+    waitForIdleSync();
+    String key = store.planId() + ":" + due.id();
+    String ticket = WorkoutReminders.ticket(store, due);
+    var indoor = new org.json.JSONObject().put("id", "ci-treadmill").put("kind", "Run")
+        .put("date", today.toString()).put("planned", key).put("goal", 30);
+    V103Data.clock(indoor, new IndoorClock(1800, 0, 1, true, false));
+    store.v103(store.v103().put("activeIndoor", indoor));
+    var finished = new org.json.JSONObject(indoor.toString()).put("distanceSource", "Machine entered")
+        .put("km", due.km()).put("effort", 4).put("fatigue", 2).put("pain", false);
+    store.finishIndoor(finished, 0, new org.json.JSONObject().put("stage", -1).put("complete", true));
+    WorkoutReminders.schedule(context, noon);
+    check(new RunStore(context).completed(key), "treadmill completed due session");
+    check(WorkoutReminders.resolve(context, ticket, today) == null, "completed ticket retired");
+    var next = sessions.get(1);
+    WorkoutReminders.receive(context, new Intent(Reminders.WORKOUT),
+        next.date().atTime(12, 0).atZone(java.time.ZoneId.systemDefault()));
+    var alerts = context.getSystemService(android.app.NotificationManager.class).getActiveNotifications();
+    check(java.util.Arrays.stream(alerts).anyMatch(n -> n.getId() == WorkoutReminders.POST
+        && next.title().contentEquals(n.getNotification().extras.getCharSequence(
+            android.app.Notification.EXTRA_TITLE))), "next workout posted after treadmill finish");
+    check(WorkoutReminders.ticket(store, next).equals(store.v103().getJSONObject("reminders")
+        .optString("postedTicket")), "exact next workout ticket");
+
   }
 
   private int assertions;
