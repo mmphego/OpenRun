@@ -266,6 +266,9 @@ final class OpenRunRegressionTest {
     String gpx = ActivityFiles.gpx(points);
     ActivityFiles.Imported compatibleRun = ActivityFiles.parse(gpx.getBytes(StandardCharsets.UTF_8));
     // Use the same walk markup as the native export path.
+    String running = gpx.replace("<trkseg>", "<type> Running </type><trkseg>");
+    require(!running.equals(gpx), "Running fixture lacks a track segment");
+    ActivityFiles.parse(running.getBytes(StandardCharsets.UTF_8));
     byte[] walkGpx = gpx.replace("OpenRun run</name>", "OpenRun walk</name><type>Walking</type>")
         .getBytes(StandardCharsets.UTF_8);
 
