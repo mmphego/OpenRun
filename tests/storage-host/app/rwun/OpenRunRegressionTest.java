@@ -37,6 +37,8 @@ final class OpenRunRegressionTest {
         new Test("A", "discard preserves saved run route", dir -> discardSaved(dir, false)),
         new Test("A", "discard preserves saved walk route", dir -> discardSaved(dir, true)),
         new Test("A", "discard clears corrupt and unrelated drafts", OpenRunRegressionTest::discardDrafts),
+        new Test("A", "failed commit leaves a recoverable draft", OpenRunRegressionTest::failedCommit),
+        new Test("A", "undo cleanup keeps shared routes", OpenRunRegressionTest::sharedRoute),
         new Test("B", "imported HR survives backup and restore", OpenRunRegressionTest::importedHeartRate),
         new Test("C", "reviewed race-eve move persists", dir -> reviewedMove(dir, 1)),
         new Test("C", "reviewed seven-day taper boundary persists", dir -> reviewedMove(dir, 7)),
@@ -74,6 +76,34 @@ final class OpenRunRegressionTest {
     if (failed != 0) System.exit(1);
   }
 
+  private static void failedCommit(Path dir) throws Exception {
+    Context c = context(dir);
+    RunStore s = new RunStore(c);
+    String id = "free:failure";
+    String draft = new JSONObject().put("id", id).put("route", ROUTE).toString();
+    s.checkpoint(draft);
+    c.failNextCommit();
+    try {
+      s.finishRecording(run(id, ROUTE), null, draft);
+      throw new AssertionError("Failed write reported success");
+    } catch (IllegalStateException expected) {
+      require(draft.equals(s.checkpoint()) && !s.completed(id), "Failed commit changed visible history");
+    }
+    s.finishRecording(run(id, ROUTE), null, draft);
+    require(s.completed(id) && s.checkpoint().isEmpty(), "Retry failed");
+  }
+
+  private static void sharedRoute(Path dir) throws Exception {
+    Context c = context(dir);
+    RunStore s = new RunStore(c);
+    Files.writeString(dir.resolve(ROUTE), routePoint(0, FIRST_POINT, 0, 1));
+    s.add(run("free:deleted", ROUTE));
+    s.addWalk(run("walk:kept", ROUTE));
+    s.softDelete("free:deleted");
+    s.purgeUndo(c, true);
+    require(Files.exists(dir.resolve(ROUTE)), "Undo cleanup deleted the walk route");
+  }
+
   private static void discardSaved(Path dir, boolean walk) throws Exception {
     Context context = context(dir);
     RunStore store = new RunStore(context);
@@ -83,12 +113,22 @@ final class OpenRunRegressionTest {
     store.checkpoint(new JSONObject().put("id", id).put("route", ROUTE).toString());
     String draft = store.checkpoint();
     try {
-      store.finishRecording(run(id, ROUTE), null, "route-old.jsonl");
+      store.finishRecording(run(id, ROUTE), null, new JSONObject(draft).put("route", "route-old.jsonl").toString());
       throw new AssertionError("A stale review replaced a different recording");
     } catch (IllegalStateException expected) {
       require(store.checkpoint().equals(draft) && !store.completed(id), "Stale review changed history");
     }
-    store.finishRecording(run(id, ROUTE), null, ROUTE);
+    store.checkpoint(new JSONObject(draft).put("pausedAtWall", 789).put("seconds", 900).toString());
+    try {
+      store.finishRecording(run(id, ROUTE), null, draft);
+      throw new AssertionError("Accepted metrics from an earlier pause");
+    } catch (IllegalStateException expected) {
+      require(!store.completed(id), "A stale pause was saved");
+    }
+    store.checkpoint(new JSONObject(draft).put("heartbeatWall", 1234).toString());
+    int before = context.preferenceCommits();
+    store.finishRecording(run(id, ROUTE), null, draft);
+    require(context.preferenceCommits() == before + 1, "History and checkpoint used separate commits");
 
     RunStore reopened = new RunStore(context);
     require(reopened.checkpoint().isEmpty(), "Saving left an active checkpoint");

@@ -143,7 +143,7 @@ final class RunStore {
   }}
   void deleteWalk(String id){synchronized(LOCK){try{JSONObject d=v103();JSONArray keep=new JSONArray(),rows=walks();JSONObject removed=null;for(int i=0;i<rows.length();i++){var r=rows.getJSONObject(i);if(r.getString("id").equals(id))removed=r;else keep.put(r);}if(removed==null)return;if(d.has("walkUndo"))throw new IllegalStateException("Undo the previous walk deletion or wait for its cleanup before deleting another");d.put("walks",keep).put("walkUndo",new JSONObject().put("walk",removed).put("expires",System.currentTimeMillis()+900000));v103(d);}catch(Exception e){throw new IllegalArgumentException(e);}}}
   void undoWalk(){synchronized(LOCK){try{JSONObject d=v103(),u=d.optJSONObject("walkUndo");if(u==null||u.getLong("expires")<System.currentTimeMillis())throw new IllegalArgumentException("The 15-minute undo window ended");JSONArray rows=walks();rows.put(u.getJSONObject("walk"));WalkData.validate(rows);d.put("walks",rows);d.remove("walkUndo");v103(d);}catch(Exception e){throw new IllegalArgumentException(e.getMessage(),e);}}}
-  void purgeWalkUndo(Context c){synchronized(LOCK){try{JSONObject d=v103(),u=d.optJSONObject("walkUndo");if(u==null||u.getLong("expires")>=System.currentTimeMillis())return;String route=u.getJSONObject("walk").optString("route");boolean used=false;for(int i=0;i<walks().length();i++)if(walks().getJSONObject(i).optString("route").equals(route))used=true;if(!used&&runs().stream().noneMatch(r->r.routeFile().equals(route))&&route.matches("route-[a-zA-Z0-9-]+\\.jsonl"))c.deleteFile(route);d.remove("walkUndo");v103(d);}catch(Exception ignored){}}}
+  void purgeWalkUndo(Context c) { purgeExpiredRoute(c, "walkUndo", "walk", false); }
   JSONObject v103(){synchronized(LOCK){return object("v103");}}
   void v103(JSONObject data){synchronized(LOCK){try{V103Data.validate(data);commit(new PreferenceEdit(preferences).putString("v103",data.toString()));}catch(Exception e){throw new IllegalArgumentException("Invalid feature settings: "+e.getMessage(),e);}}}
   boolean indoorPending(){return v103().has("activeIndoor")||cycling().has("active");}
@@ -174,7 +174,7 @@ final class RunStore {
   void finishIndoor(JSONObject row,double calibration){finishIndoor(row,calibration,null);}
   void finishIndoor(JSONObject row,double calibration,JSONObject reflection){synchronized(LOCK){try{JSONObject d=v103();JSONObject active=d.optJSONObject("activeIndoor");if(active==null||!active.getString("id").equals(row.getString("id"))||!active.getBoolean("paused"))throw new IllegalStateException("This session changed. Reopen its review before saving.");if(!active.getString("kind").equals(row.getString("kind"))||!active.getString("date").equals(row.getString("date")))throw new IllegalArgumentException("Session identity changed");if(calibration!=0){if(!Double.isFinite(calibration)||calibration<.2||calibration>(row.getString("kind").equals("Walk")?1.5:2)||row.optLong("phoneSteps")<100||!row.optString("distanceSource").equals("Machine entered"))throw new IllegalArgumentException("Invalid calibration evidence");JSONObject lengths=d.optJSONObject("stepLengths");if(lengths==null)lengths=new JSONObject();lengths.put(row.getString("kind"),calibration);d.put("stepLengths",lengths);}JSONArray history=d.optJSONArray("indoor");if(history==null)history=new JSONArray();history.put(row);d.put("indoor",history);if(row.optLong("startedAtWall")>0){JSONObject origins=d.optJSONObject("importOrigins");if(origins==null)origins=new JSONObject();String localId=row.getString("kind").equals("Run")?"indoor:"+row.getString("id"):row.getString("id");long begun=row.getLong("startedAtWall"),ended=row.getLong("endedAtWall");origins.put(localId,origin("OpenRun indoor",localId,ended>=begun?begun:0,ended>=begun?ended:0));d.put("importOrigins",origins);}attachCoachReview(d,row.getString("kind").equals("Run")?"indoor:"+row.getString("id"):row.getString("id"),reflection);d.remove("activeIndoor");V103Data.validate(d);JSONArray records=new JSONArray(preferences.getString("runs","[]"));if(row.getString("kind").equals("Run")&&!row.isNull("km")){String id="indoor:"+row.getString("id");if(completed(id))throw new IllegalArgumentException("Indoor session already saved");records.put(new JSONObject().put("id",id).put("date",row.getString("date")).put("km",row.getDouble("km")).put("minutes",Math.max(1,row.getLong("seconds")/60)).put("seconds",row.getLong("seconds")).put("rpe",row.getInt("effort")).put("fatigue",row.getInt("fatigue")).put("pain",row.getBoolean("pain")).put("source","Indoor · "+row.optString("distanceSource","Machine entered")).put("route","").put("hr",0).put("workoutType","Indoor run"));}var edit=new PreferenceEdit(preferences).putString("v103",d.toString()).putString("runs",records.toString());if(row.getBoolean("pain"))edit.putBoolean("rest",true).putString("adaptReason","Pain reported during an indoor session. Review recovery before further training.");commit(edit);}catch(Exception e){throw new IllegalArgumentException(e.getMessage(),e);}}}
   void deleteIndoorTimeOnly(String id){synchronized(LOCK){if(runs().stream().anyMatch(r->r.sessionId().equals("indoor:"+id)))throw new IllegalStateException("Delete the saved running activity in Progress so it can be undone");try{JSONObject d=v103();JSONArray rows=d.optJSONArray("indoor"),keep=new JSONArray();if(rows!=null)for(int i=0;i<rows.length();i++)if(!rows.getJSONObject(i).getString("id").equals(id))keep.put(rows.getJSONObject(i));d.put("indoor",keep);v103(d);}catch(Exception e){throw new IllegalArgumentException(e);}}}
-  void purgeUndo(Context context,boolean replace){synchronized(LOCK){try{JSONObject d=v103(),u=d.optJSONObject("undo");if(u==null||(!replace&&u.getLong("expires")>=System.currentTimeMillis()))return;String route=u.getJSONObject("run").optString("route");if(route.matches("route-[a-zA-Z0-9-]+\\.jsonl")&&runs().stream().noneMatch(r->r.routeFile().equals(route)))context.deleteFile(route);d.remove("undo");v103(d);}catch(Exception ignored){}}}
+  void purgeUndo(Context context,boolean replace) { purgeExpiredRoute(context, "undo", "run", replace); }
 
   String planId() {
     return preferences.getString("planId", preferences.getString("start", "legacy"));
@@ -358,13 +358,17 @@ final class RunStore {
 
   void add(Run r){add(r,null);}
   /** Validate the same recording the user reviewed, then retire it in the history edit. */
-  void finishRecording(Run run, JSONObject review, String originalRoute) {
+  void finishRecording(Run run, JSONObject review, String reviewedDraft) {
     synchronized (LOCK) {
       try {
         JSONObject active = new JSONObject(checkpoint());
-        if (!run.sessionId().equals(active.getString("id"))
-            || !originalRoute.equals(active.getString("route"))
-            || (!run.routeFile().isEmpty() && !originalRoute.equals(run.routeFile())))
+        JSONObject expected = new JSONObject(reviewedDraft);
+        // Paused sessions still emit a heartbeat, but resuming changes the pause epoch.
+        active.remove("heartbeatWall");
+        expected.remove("heartbeatWall");
+        if (!expected.toString().equals(active.toString())
+            || !run.sessionId().equals(active.getString("id"))
+            || (!run.routeFile().isEmpty() && !active.getString("route").equals(run.routeFile())))
           throw new IllegalStateException("Recording changed. Reopen the review.");
       } catch (JSONException invalid) {
         throw new IllegalStateException("Recording unavailable. Reopen the review.", invalid);
@@ -523,6 +527,24 @@ final class RunStore {
       }
       clearCheckpoint();
       return route;
+    }
+  }
+
+  private void purgeExpiredRoute(Context context, String key, String kind, boolean replace) {
+    synchronized (LOCK) {
+      try {
+        JSONObject data = v103();
+        JSONObject undo = data.optJSONObject(key);
+        if (undo == null || (!replace && undo.getLong("expires") >= System.currentTimeMillis())) return;
+        String route = undo.getJSONObject(kind).optString("route");
+        data.remove(key);
+        v103(data);
+        if (route.matches("route-[a-zA-Z0-9-]+[.]jsonl") && !routeReferenced(route)
+            && (checkpoint().isEmpty() || !containsRoute(new JSONObject(checkpoint()), route)))
+          context.deleteFile(route);
+      } catch (Exception ignored) {
+        // Preserve files when the commit or reference check is uncertain.
+      }
     }
   }
 
@@ -1102,7 +1124,17 @@ final class RunStore {
         if(kind.equals("Plan created")||kind.equals("AI plan created")||new RunStore(PreferenceEdit.view(e.before)).planId().equals(new RunStore(PreferenceEdit.view(e.after)).planId()))
           PlanChanges.append(e,kind,reason,evidence);
       }
-      if (!e.commit()) throw new IllegalStateException("Could not save. Please try again.");
+      if (!e.commit()) {
+        // Android can expose the editor's in-memory changes even on disk failure.
+        if (e.before.containsKey("active") && !e.after.containsKey("active")
+            && preferences.getAll().equals(e.after)) {
+          PreferenceEdit rollback = new PreferenceEdit(preferences).clear();
+          rollback.after.putAll(e.before);
+          if (!rollback.commit())
+            throw new IllegalStateException("Could not persist the recovery state. Check free storage.");
+        }
+        throw new IllegalStateException("Could not save. Please try again.");
+      }
     }
   }
 }

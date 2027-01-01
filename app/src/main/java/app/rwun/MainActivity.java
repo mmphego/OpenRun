@@ -1088,6 +1088,7 @@ public final class MainActivity extends Activity {
       double target,
       Runnable after,
       RunStore.Run metrics) {
+    String reviewedDraft = after == null ? "" : store.checkpoint();
     String workoutType=metrics==null?recoveredWorkoutType(id):metrics.workoutType();
     validateRecording(id, km, seconds,WorkoutFactory.SHORTER.equals(workoutType));
     LinearLayout form = column();
@@ -1162,7 +1163,7 @@ public final class MainActivity extends Activity {
                                 metrics == null ? 0 : metrics.benchmark());
                         JSONObject reflection=store.recordingReview(id,manageable.getSelectedItemPosition()==0?null:manageable.getSelectedItemPosition()==1,helpful.getSelectedItemPosition()==0?null:helpful.getSelectedItemPosition()==1);
                         if (after != null) {
-                          store.finishRecording(savedRecord, reflection, route);
+                          store.finishRecording(savedRecord, reflection, reviewedDraft);
                           after.run();
                         } else if (id.startsWith("walk:")) store.addWalk(savedRecord, reflection);
                         else store.add(savedRecord, reflection);
