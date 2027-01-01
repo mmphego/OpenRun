@@ -405,6 +405,18 @@ final class OpenRunRegressionTest {
     require(reopened.completed("indoor:treadmill") && reopened.runs().size() == 1,
         "Indoor save did not preserve one distinct history record");
     require(reopened.completed(key), "Measured treadmill run did not complete its selected workout");
+    var week = reopened.weekEntries(target.date().with(java.time.DayOfWeek.MONDAY), target.date());
+    require(week.stream().filter(entry -> entry.session().id().equals(target.id())
+        && entry.status().equals("Completed") && entry.activity().sessionId().equals("indoor:treadmill"))
+        .count() == 1, "Weekly recap lost or duplicated the treadmill match");
+    var second = reopened.plannedSessions().get(1);
+    String next = key(reopened, second);
+    active.put("id", "partial").put("planned", next);
+    reopened.v103(reopened.v103().put("activeIndoor", active));
+    reopened.finishIndoor(review.put("id", "partial").put("planned", next), 0,
+        new JSONObject().put("stage", -1).put("complete", false));
+    require(!reopened.completed(next) && reopened.completed("indoor:partial"),
+        "Partial run must remain in history without completing the next workout");
   }
 
   private static byte[] export(Context context, RunStore store) throws Exception {
