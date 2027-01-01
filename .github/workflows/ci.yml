@@ -62,7 +62,7 @@ jobs:
         id: apk
         run: |
           python3 - <<'PYCODE'
-          import json, shutil
+          import json, os, shutil
           from pathlib import Path
           root = Path('app/build/outputs/apk/debug')
           element, = json.loads((root / 'output-metadata.json').read_text())['elements']
