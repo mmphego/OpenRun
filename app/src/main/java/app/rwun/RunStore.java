@@ -131,7 +131,8 @@ final class RunStore {
   }}
   JSONArray walks(){return WalkData.outdoor(v103());}
   void addWalk(Run run){addWalk(run,null);}
-  void addWalk(Run run,JSONObject reflection){synchronized(LOCK){try{JSONArray rows=walks();for(int i=0;i<rows.length();i++)if(rows.getJSONObject(i).getString("id").equals(run.sessionId()))throw new IllegalArgumentException("This walk is already saved");rows.put(WalkData.from(run));WalkData.validate(rows);JSONObject d=v103().put("walks",rows);captureGpsOrigin(d,run.sessionId());attachCoachReview(d,run.sessionId(),reflection);V103Data.validate(d);var e=new PreferenceEdit(preferences).putString("v103",d.toString());if(run.pain())e.putBoolean("rest",true).putString("adaptReason","Pain reported during walking. Review recovery before resuming training.");commit(e);}catch(Exception e){throw new IllegalArgumentException(e.getMessage(),e);}}}
+  void addWalk(Run run,JSONObject reflection){addWalk(run, reflection, false);}
+  private void addWalk(Run run,JSONObject reflection,boolean finish){synchronized(LOCK){try{JSONArray rows=walks();for(int i=0;i<rows.length();i++)if(rows.getJSONObject(i).getString("id").equals(run.sessionId()))throw new IllegalArgumentException("This walk is already saved");rows.put(WalkData.from(run));WalkData.validate(rows);JSONObject d=v103().put("walks",rows);if(finish)captureGpsOrigin(d,run.sessionId());attachCoachReview(d,run.sessionId(),reflection);V103Data.validate(d);var e=new PreferenceEdit(preferences).putString("v103",d.toString());if(finish)e.remove("active");if(run.pain())e.putBoolean("rest",true).putString("adaptReason","Pain reported during walking. Review recovery before resuming training.");commit(e);}catch(Exception e){throw new IllegalArgumentException(e.getMessage(),e);}}}
   void correctWalkDistance(String id,double km){synchronized(LOCK){
     if(!Double.isFinite(km)||km<0||km>250)throw new IllegalArgumentException("Enter a walking distance from 0 to 250 km");
     try{JSONArray rows=walks();for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if(row.getString("id").equals(id)){
@@ -356,7 +357,25 @@ final class RunStore {
   }
 
   void add(Run r){add(r,null);}
-  void add(Run r,JSONObject review) { synchronized(LOCK) {
+  /** Validate the same recording the user reviewed, then retire it in the history edit. */
+  void finishRecording(Run run, JSONObject review, String originalRoute) {
+    synchronized (LOCK) {
+      try {
+        JSONObject active = new JSONObject(checkpoint());
+        if (!run.sessionId().equals(active.getString("id"))
+            || !originalRoute.equals(active.getString("route"))
+            || (!run.routeFile().isEmpty() && !originalRoute.equals(run.routeFile())))
+          throw new IllegalStateException("Recording changed. Reopen the review.");
+      } catch (JSONException invalid) {
+        throw new IllegalStateException("Recording unavailable. Reopen the review.", invalid);
+      }
+      if (run.sessionId().startsWith("walk:")) addWalk(run, review, true);
+      else add(run, review, true);
+    }
+  }
+
+  void add(Run r,JSONObject review) { add(r, review, false); }
+  private void add(Run r,JSONObject review,boolean finish) { synchronized(LOCK) {
     if (!Double.isFinite(r.km())
         || r.km() < 0 || r.km() == 0 && !"Completed shorter version".equals(r.workoutType())
         || r.km() > 250
@@ -372,7 +391,7 @@ final class RunStore {
     if (completed(r.sessionId()))
       throw new IllegalArgumentException("This activity has already been saved.");
     list.add(r);
-    writeRuns(list,r.sessionId(),review,r.pain());
+    writeRuns(list,r.sessionId(),review,r.pain(),finish);
    }}
 
   void delete(String id) { synchronized(LOCK) {
@@ -381,8 +400,8 @@ final class RunStore {
     writeRuns(list);
    }}
 
-  private void writeRuns(List<Run> runs){writeRuns(runs,"",null,false);}
-  private void writeRuns(List<Run> runs,String id,JSONObject review,boolean pain) {
+  private void writeRuns(List<Run> runs){writeRuns(runs,"",null,false,false);}
+  private void writeRuns(List<Run> runs,String id,JSONObject review,boolean pain,boolean finish) {
     JSONArray a = new JSONArray();
     try {
       for (Run r : runs)
@@ -408,7 +427,7 @@ final class RunStore {
     } catch (JSONException e) {
       throw new IllegalStateException(e);
     }
-    try{JSONObject d=v103();for(Run r:runs)captureGpsOrigin(d,r.sessionId());attachCoachReview(d,id,review);V103Data.validate(d);var edit=new PreferenceEdit(preferences).putString("runs",a.toString()).putString("v103",d.toString());if(pain)edit.putBoolean("rest",true).putString("adaptReason","Pain reported after running. Review recovery before resuming training.");commit(edit);}catch(Exception e){throw new IllegalStateException("Activity could not be saved",e);}
+    try{JSONObject d=v103();if(finish)captureGpsOrigin(d,id);attachCoachReview(d,id,review);V103Data.validate(d);var edit=new PreferenceEdit(preferences).putString("runs",a.toString()).putString("v103",d.toString());if(finish)edit.remove("active");if(pain)edit.putBoolean("rest",true).putString("adaptReason","Pain reported after running. Review recovery before resuming training.");commit(edit);}catch(Exception e){throw new IllegalStateException("Activity could not be saved",e);}
   }
 
   void adapt(AdaptiveCoach.Advice advice) { synchronized(LOCK) {
@@ -464,7 +483,7 @@ final class RunStore {
   private static void appendCoachChange(JSONObject c,String kind,int before,int after,String reason,String hash)throws JSONException{JSONArray a=c.optJSONArray("changes");if(a==null)a=new JSONArray();a.put(new JSONObject().put("id",UUID.randomUUID().toString()).put("kind",kind).put("at",System.currentTimeMillis()).put("before",before).put("after",after).put("reason",reason).put("afterHash",hash));c.put("changes",a);}
   private void attachCoachReview(JSONObject d,String id,JSONObject review)throws JSONException{if(review==null)return;JSONObject c=d.optJSONObject("coaching");if(c==null)c=new JSONObject().put("version",1);JSONObject rows=c.optJSONObject("reviews");if(rows==null)rows=new JSONObject();rows.put(id,review);c.put("reviews",rows);d.put("coaching",c);}
   JSONObject recordingReview(String id,Boolean manageable,Boolean helpful){try{JSONObject cp=checkpoint().isEmpty()?new JSONObject():new JSONObject(checkpoint());boolean match=id.equals(cp.optString("id"));JSONObject r=new JSONObject().put("stage",match?cp.optInt("coachStage",-1):-1).put("complete",match&&cp.optBoolean("workoutComplete"));if(match&&cp.optInt("paceSegments")>=2)for(String k:List.of("paceSegments","firstPace","lastPace","variation"))r.put(k,cp.get(k));if(manageable!=null)r.put("manageable",manageable);if(helpful!=null)r.put("helpful",helpful);return r;}catch(JSONException e){throw new IllegalStateException(e);}}
-  void reviewRun(String id,String expected,int effort,int fatigue,boolean pain,Boolean manageable,Boolean helpful){synchronized(LOCK){if(effort<1||effort>10||fatigue<1||fatigue>5)throw new IllegalArgumentException("Choose effort 1–10 and fatigue 1–5");List<Run> rows=runs();Run old=rows.stream().filter(r->r.sessionId().equals(id)).findFirst().orElseThrow(()->new IllegalStateException("Activity is no longer available"));if(!CoachingMemory.hash(old.toString()).equals(expected))throw new IllegalStateException("This activity changed. Reopen its reflection.");try{JSONObject all=CoachingMemory.data(this).optJSONObject("reviews"),prior=all==null?null:all.optJSONObject(id),review=prior==null?new JSONObject().put("stage",-1).put("complete",false):new JSONObject(prior.toString());if(manageable==null)review.remove("manageable");else review.put("manageable",manageable);if(helpful==null)review.remove("helpful");else review.put("helpful",helpful);rows.set(rows.indexOf(old),new Run(old.sessionId(),old.date(),old.km(),old.minutes(),effort,fatigue,pain,old.source(),old.routeFile(),old.avgHr(),old.seconds(),old.workoutType(),old.qualityKm(),old.qualitySeconds(),old.targetPace(),old.benchmark()));writeRuns(rows,id,review,pain);}catch(JSONException e){throw new IllegalArgumentException(e);}}}
+  void reviewRun(String id,String expected,int effort,int fatigue,boolean pain,Boolean manageable,Boolean helpful){synchronized(LOCK){if(effort<1||effort>10||fatigue<1||fatigue>5)throw new IllegalArgumentException("Choose effort 1–10 and fatigue 1–5");List<Run> rows=runs();Run old=rows.stream().filter(r->r.sessionId().equals(id)).findFirst().orElseThrow(()->new IllegalStateException("Activity is no longer available"));if(!CoachingMemory.hash(old.toString()).equals(expected))throw new IllegalStateException("This activity changed. Reopen its reflection.");try{JSONObject all=CoachingMemory.data(this).optJSONObject("reviews"),prior=all==null?null:all.optJSONObject(id),review=prior==null?new JSONObject().put("stage",-1).put("complete",false):new JSONObject(prior.toString());if(manageable==null)review.remove("manageable");else review.put("manageable",manageable);if(helpful==null)review.remove("helpful");else review.put("helpful",helpful);rows.set(rows.indexOf(old),new Run(old.sessionId(),old.date(),old.km(),old.minutes(),effort,fatigue,pain,old.source(),old.routeFile(),old.avgHr(),old.seconds(),old.workoutType(),old.qualityKm(),old.qualitySeconds(),old.targetPace(),old.benchmark()));writeRuns(rows,id,review,pain,false);}catch(JSONException e){throw new IllegalArgumentException(e);}}}
 
   boolean audio() {
     return preferences.getBoolean("audio", true);
@@ -487,17 +506,43 @@ final class RunStore {
   }
 
   /** Clears a pending recorder state even when an interrupted write left malformed JSON behind. */
-  String discardCheckpoint() { synchronized(LOCK) {
-    String route = "";
-    try {
-      String candidate = new JSONObject(checkpoint()).optString("route", "");
-      if (candidate.matches("route-[a-zA-Z0-9-]+\\.jsonl")) route = candidate;
-    } catch (JSONException ignored) {
-      // A corrupt checkpoint must not permanently block future recordings.
+  String discardCheckpoint() {
+    synchronized (LOCK) { return discardCheckpoint(checkpoint()); }
+  }
+
+  String discardCheckpoint(String reviewed) {
+    synchronized (LOCK) {
+      if (!checkpoint().equals(reviewed)) return "";
+      String route = "";
+      try {
+        String candidate = new JSONObject(reviewed).optString("route", "");
+        if (candidate.matches("route-[a-zA-Z0-9-]+[.]jsonl") && !routeReferenced(candidate))
+          route = candidate;
+      } catch (JSONException ignored) {
+        // Retire an unreadable draft but never infer ownership of its file.
+      }
+      clearCheckpoint();
+      return route;
     }
-    clearCheckpoint();
-    return route;
-  }}
+  }
+
+  private boolean routeReferenced(String route) throws JSONException {
+    // Include undo rows, pending imports, walks and archived rides. Fail closed on bad JSON.
+    return containsRoute(new JSONArray(preferences.getString("runs", "[]")), route)
+        || containsRoute(new JSONObject(preferences.getString("v103", "{}")), route)
+        || containsRoute(new JSONObject(preferences.getString("cycling", "{}")), route);
+  }
+
+  private static boolean containsRoute(Object value, String route) throws JSONException {
+    if (value instanceof JSONObject object) {
+      for (Iterator<String> keys = object.keys(); keys.hasNext(); )
+        if (containsRoute(object.get(keys.next()), route)) return true;
+    } else if (value instanceof JSONArray array) {
+      for (int i = 0; i < array.length(); i++)
+        if (containsRoute(array.get(i), route)) return true;
+    }
+    return route.equals(value);
+  }
 
   PaceProfile profile() {
     return new PaceProfile(

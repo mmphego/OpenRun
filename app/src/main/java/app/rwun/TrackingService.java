@@ -610,14 +610,20 @@ public final class TrackingService extends Service implements LocationListener {
   void saved() {
     shutdown();
     status = "Run saved";
-    store.clearCheckpoint();
   }
 
   void discard() {
-    String path = route;
+    String draft = store.checkpoint();
     shutdown();
-    store.clearCheckpoint();
-    if (!path.isEmpty()) deleteFile(path);
+    try {
+      JSONObject record = new JSONObject(draft);
+      if (id.equals(record.optString("id")) && route.equals(record.optString("route"))) {
+        String path = store.discardCheckpoint(draft);
+        if (!path.isEmpty()) deleteFile(path);
+      }
+    } catch (JSONException invalid) {
+      // Keep malformed state for explicit interrupted-session review.
+    }
   }
 
   private void shutdown() {

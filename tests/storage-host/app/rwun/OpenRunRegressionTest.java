@@ -81,10 +81,21 @@ final class OpenRunRegressionTest {
     String points = routePoint(0.123, FIRST_POINT, 0, 1) + "\n";
     Files.writeString(dir.resolve(ROUTE), points);
     store.checkpoint(new JSONObject().put("id", id).put("route", ROUTE).toString());
-    if (walk) store.addWalk(run(id, ROUTE), null);
-    else store.add(run(id, ROUTE));
+    String draft = store.checkpoint();
+    try {
+      store.finishRecording(run(id, ROUTE), null, "route-old.jsonl");
+      throw new AssertionError("A stale review replaced a different recording");
+    } catch (IllegalStateException expected) {
+      require(store.checkpoint().equals(draft) && !store.completed(id), "Stale review changed history");
+    }
+    store.finishRecording(run(id, ROUTE), null, ROUTE);
 
     RunStore reopened = new RunStore(context);
+    require(reopened.checkpoint().isEmpty(), "Saving left an active checkpoint");
+    // Simulate an older build interrupted between saving and clearing the draft.
+    reopened.checkpoint(new JSONObject().put("id", id).put("route", ROUTE).toString());
+    deleteDiscardedRoute(context, reopened);
+    reopened.checkpoint(new JSONObject().put("id", "other").put("route", ROUTE).toString());
     deleteDiscardedRoute(context, reopened);
     require(reopened.checkpoint().isEmpty(), "Discard left the checkpoint pending");
     require(reopened.completed(id), "Discard removed the saved activity");

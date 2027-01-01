@@ -994,6 +994,7 @@ public final class MainActivity extends Activity {
                           })
                       .show()));
     } else if (!store.checkpoint().isEmpty()) {
+      String interrupted = store.checkpoint();
       content.addView(
           text(
               "Interrupted recording found. Unrecorded time is excluded. Recover the saved distance"
@@ -1011,7 +1012,7 @@ public final class MainActivity extends Activity {
                       .setPositiveButton(
                           "Discard",
                           (d, w) -> {
-                            String route = store.discardCheckpoint();
+                            String route = store.discardCheckpoint(interrupted);
                             if (!route.isEmpty()) deleteFile(route);
                             render();
                           })
@@ -1047,7 +1048,7 @@ public final class MainActivity extends Activity {
           o.getString("route"),
           o.optInt("hr"),
           0,
-          () -> store.clearCheckpoint());
+          () -> {});
     } catch (Exception e) {
       error(e);
     }
@@ -1160,9 +1161,12 @@ public final class MainActivity extends Activity {
                                 metrics == null ? 0 : metrics.targetPace(),
                                 metrics == null ? 0 : metrics.benchmark());
                         JSONObject reflection=store.recordingReview(id,manageable.getSelectedItemPosition()==0?null:manageable.getSelectedItemPosition()==1,helpful.getSelectedItemPosition()==0?null:helpful.getSelectedItemPosition()==1);
-                        if(id.startsWith("walk:"))store.addWalk(savedRecord,reflection);else store.add(savedRecord,reflection);
-                        if(!id.startsWith("walk:"))store.event("run_saved");
-                        if (after != null) after.run();
+                        if (after != null) {
+                          store.finishRecording(savedRecord, reflection, route);
+                          after.run();
+                        } else if (id.startsWith("walk:")) store.addWalk(savedRecord, reflection);
+                        else store.add(savedRecord, reflection);
+                        if (!id.startsWith("walk:")) store.event("run_saved");
                         Reminders.schedule(this);
                         dialog.dismiss();
                         tab = "Progress";
