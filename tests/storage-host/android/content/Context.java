@@ -35,9 +35,11 @@ public class Context {
     return getFileStreamPath(name).delete();
   }
 
+  public void failNextCommit(){preferences.get("rwun").failNext=true;}
   public int preferenceCommits(){return preferences.get("rwun").commits;}
 
   private static final class MemoryPreferences implements SharedPreferences {
+    private boolean failNext;
     private int commits;
     private final Map<String, Object> values = new HashMap<>();
 
@@ -117,6 +119,7 @@ public class Context {
                 if (v == null) values.remove(k);
                 else values.put(k, v);
               });
+          if (failNext) { failNext=false; return false; }
           return true;
         }
       };

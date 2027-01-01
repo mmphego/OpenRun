@@ -10,7 +10,28 @@ import org.xmlpull.v1.XmlPullParser;
 
 /** Interoperable activity files. Import is explicit and does not log in to Garmin. */
 final class ActivityFiles {
-  record Sample(double lat,double lon,long time,int hr,int segment,double altitude,double verticalAccuracy) {Sample(double lat,double lon,long time,int hr,int segment){this(lat,lon,time,hr,segment,Double.NaN,Double.NaN);}}
+  record Sample(double lat, double lon, long time, int hr, int segment,
+      double altitude, double verticalAccuracy) {
+    Sample {
+      hr = validHeartRate(hr);
+    }
+
+    Sample(double lat, double lon, long time, int hr, int segment) {
+      this(lat, lon, time, hr, segment, Double.NaN, Double.NaN);
+    }
+  }
+
+  private static int validHeartRate(int hr) {
+    return hr > 0 && hr < 250 ? hr : 0;
+  }
+
+  private static int parseHeartRate(String text) {
+    try {
+      return validHeartRate(Integer.parseInt(text));
+    } catch (NumberFormatException invalidReading) {
+      return 0;
+    }
+  }
 
   record Imported(
       String id, String date, double km, long seconds, int avgHr, List<Sample> points) {}
@@ -65,7 +86,7 @@ final class ActivityFiles {
             && (stack.contains("Trackpoint") || stack.contains("trkpt")))
           time = Instant.parse(v).toEpochMilli();
         if (n.equals("hr") || n.equals("Value") && parent.equals("HeartRateBpm"))
-          hr = Integer.parseInt(v);
+          hr = parseHeartRate(v);
         if (n.equals("DistanceMeters") && parent.equals("Lap")) lapMetres += Double.parseDouble(v);
         if (n.equals("TotalTimeSeconds") && parent.equals("Lap"))
           lapSeconds += Double.parseDouble(v);
@@ -76,7 +97,7 @@ final class ActivityFiles {
             if (first == 0) first = time;
             last = Math.max(last, time);
           }
-          if (hr > 0 && hr < 250) {
+          if (hr > 0) {
             hrCount++;
             hrTotal += hr;
           }
