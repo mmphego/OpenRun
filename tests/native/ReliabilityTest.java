@@ -74,7 +74,20 @@ public class ReliabilityTest {
  @Test public void userCanExplicitlyKeepSeparateActivities()throws Exception{crossProviderDuplicateIsHeldOutsideTotals();store.resolveImport("health:1",true);assertEquals(2,store.runs().size());assertEquals(0,store.pendingImports().length());assertEquals(RunStore.ImportResult.DUPLICATE,store.importActivity(run("health:1","2023-11-14",5.05,1810),false,origin("sample",1700000010000L,1810)));}
  @Test public void similarTotalsAtDifferentTimesAreNotHeld()throws Exception{long time=1700000000000L;store.importActivity(run("strava:1","2023-11-14",5,1800),false,origin("Strava",time,1800));assertEquals(RunStore.ImportResult.ADDED,store.importActivity(run("health:2","2023-11-14",5,1800),false,origin("sample",time+4*3600000L,1800)));assertEquals(2,store.runs().size());}
  @Test public void timezoneDateDifferenceDoesNotHideSameTimedActivity()throws Exception{long time=1700000000000L;store.importActivity(run("strava:1","2023-11-14",5,1800),false,origin("Strava",time,1800));assertEquals(RunStore.ImportResult.REVIEW,store.importActivity(run("health:2","2023-11-15",5,1800),false,origin("sample",time,1800)));assertEquals(1,store.runs().size());}
- @Test public void clockChangeDoesNotPreventSavingNativeHistory()throws Exception{store.checkpoint(new JSONObject().put("id","free:clock").put("startedAtWall",2000).put("endedAtWall",1000).toString());store.add(run("free:clock","2023-11-14",5,1800));assertEquals(1,store.runs().size());assertEquals(0,store.v103().getJSONObject("importOrigins").getJSONObject("free:clock").getLong("started"));}
+ @Test public void clockChangeDoesNotPreventSavingNativeHistory() throws Exception {
+   String id = "free:clock";
+   String route = "route-clock.jsonl";
+   String draft = new JSONObject().put("id", id).put("route", route)
+       .put("startedAtWall", 2000).put("endedAtWall", 1000).toString();
+   store.checkpoint(draft);
+   store.finishRecording(new RunStore.Run(id, "2023-11-14", 5, 30, 5, 2, false,
+       "GPS", route, 0, 1800), null, draft);
+   assertEquals(1, store.runs().size());
+   assertTrue(store.checkpoint().isEmpty());
+   JSONObject recorded = store.v103().getJSONObject("importOrigins").getJSONObject(id);
+   assertEquals(0, recorded.getLong("started"));
+   assertEquals(0, recorded.getLong("ended"));
+ }
  @Test public void progressMakesHeldImportsDiscoverable()throws Exception{crossProviderDuplicateIsHeldOutsideTotals();try(var a=Robolectric.buildActivity(MainActivity.class,new Intent(app,MainActivity.class).putExtra("destination","Progress")).setup().visible()){NativePlanningTest.click(a.get(),"Review imports · 1 possible duplicates");assertEquals(ImportReviewActivity.class.getName(),Shadows.shadowOf(a.get()).getNextStartedActivity().getComponent().getClassName());}}
  @Test public void legacyTotalsNeedReviewRatherThanAutomaticMerging()throws Exception{store.add(run("old:1","2023-11-14",5,1800));assertEquals(RunStore.ImportResult.REVIEW,store.importActivity(run("health:1","2023-11-14",5,1800),false,origin("sample",1700000000000L,1800)));assertEquals(1,store.runs().size());}
  @Test public void walksRemainSeparateAndMissingDistanceStaysTimeOnly()throws Exception{store.add(run("old:1","2023-11-14",5,1800));RunStore.Run walk=new RunStore.Run("walk:health:1","2023-11-14",0,30,0,2,false,"Health Connect · sample","",0,1800);assertEquals(RunStore.ImportResult.ADDED,store.importActivity(walk,true,origin("sample",1700000000000L,1800)));assertEquals(1,store.runs().size());assertEquals(1,store.walks().length());assertFalse(store.walks().getJSONObject(0).getBoolean("distanceKnown"));}
