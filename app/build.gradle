@@ -9,8 +9,8 @@ android {
         applicationId 'app.rwun'
         minSdk 26
         targetSdk 36
-        versionCode Integer.parseInt(System.getenv('OPENRUN_VERSION_CODE') ?: '28')
-        versionName '1.7.2'
+        versionCode 100174
+        versionName '1.7.3'
         testInstrumentationRunner 'app.rwun.SmokeInstrumentation'
         javaCompileOptions { annotationProcessorOptions { arguments += ["room.schemaLocation": "$projectDir/schemas".toString()] } }
     }
@@ -25,9 +25,7 @@ android {
         }
     }
     buildTypes {
-        debug { versionNameSuffix "-build.${defaultConfig.versionCode}-debug" }
         release {
-            versionNameSuffix "-build.${defaultConfig.versionCode}"
             if (hasReleaseSigning) signingConfig signingConfigs.release
         }
     }

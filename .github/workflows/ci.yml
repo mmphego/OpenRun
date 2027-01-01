@@ -1,9 +1,9 @@
 name: Android checks
 on:
   push:
-    branches: [main]
+    branches: [main, develop, 'release/**', 'hotfix/**']
   pull_request:
-    branches: [main]
+    branches: [main, develop, 'release/**', 'hotfix/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -66,7 +66,7 @@ jobs:
           from pathlib import Path
           root = Path('app/build/outputs/apk/debug')
           element, = json.loads((root / 'output-metadata.json').read_text())['elements']
-          name = f"OpenRun-{element['versionName']}-{element['versionCode']}-{os.environ['GITHUB_SHA'][:7]}-debug.apk"
+          name = f"OpenRun-{element['versionName']}-debug.apk"
           Path('build/ci-artifacts').mkdir(parents=True, exist_ok=True)
           shutil.copy2(root / element['outputFile'], Path('build/ci-artifacts') / name)
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:

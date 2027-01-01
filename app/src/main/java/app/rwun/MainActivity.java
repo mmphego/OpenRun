@@ -994,6 +994,7 @@ public final class MainActivity extends Activity {
                           })
                       .show()));
     } else if (!store.checkpoint().isEmpty()) {
+      String interrupted = store.checkpoint();
       content.addView(
           text(
               "Interrupted recording found. Unrecorded time is excluded. Recover the saved distance"
@@ -1011,7 +1012,7 @@ public final class MainActivity extends Activity {
                       .setPositiveButton(
                           "Discard",
                           (d, w) -> {
-                            String route = store.discardCheckpoint();
+                            String route = store.discardCheckpoint(interrupted);
                             if (!route.isEmpty()) deleteFile(route);
                             render();
                           })
@@ -1047,7 +1048,7 @@ public final class MainActivity extends Activity {
           o.getString("route"),
           o.optInt("hr"),
           0,
-          () -> store.clearCheckpoint());
+          () -> {});
     } catch (Exception e) {
       error(e);
     }
@@ -1087,6 +1088,7 @@ public final class MainActivity extends Activity {
       double target,
       Runnable after,
       RunStore.Run metrics) {
+    String reviewedDraft = after == null ? "" : store.checkpoint();
     String workoutType=metrics==null?recoveredWorkoutType(id):metrics.workoutType();
     validateRecording(id, km, seconds,WorkoutFactory.SHORTER.equals(workoutType));
     LinearLayout form = column();
@@ -1160,9 +1162,12 @@ public final class MainActivity extends Activity {
                                 metrics == null ? 0 : metrics.targetPace(),
                                 metrics == null ? 0 : metrics.benchmark());
                         JSONObject reflection=store.recordingReview(id,manageable.getSelectedItemPosition()==0?null:manageable.getSelectedItemPosition()==1,helpful.getSelectedItemPosition()==0?null:helpful.getSelectedItemPosition()==1);
-                        if(id.startsWith("walk:"))store.addWalk(savedRecord,reflection);else store.add(savedRecord,reflection);
-                        if(!id.startsWith("walk:"))store.event("run_saved");
-                        if (after != null) after.run();
+                        if (after != null) {
+                          store.finishRecording(savedRecord, reflection, reviewedDraft);
+                          after.run();
+                        } else if (id.startsWith("walk:")) store.addWalk(savedRecord, reflection);
+                        else store.add(savedRecord, reflection);
+                        if (!id.startsWith("walk:")) store.event("run_saved");
                         Reminders.schedule(this);
                         dialog.dismiss();
                         tab = "Progress";
@@ -1943,9 +1948,24 @@ public final class MainActivity extends Activity {
         () -> {
           try {
             if (request == 202) {
-              try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
-                if (out == null) throw new IOException("Cannot create backup");
-                BackupManager.exportTo(this, store, out);
+              // Finish validation and ZIP creation before opening the destination for writing.
+              File staged = File.createTempFile("openrun-export-", ".zip", getCacheDir());
+              try {
+                try (OutputStream file = new BufferedOutputStream(new FileOutputStream(staged))) {
+                  BackupManager.exportTo(this, store, file);
+                }
+                try (InputStream input = new FileInputStream(staged);
+                     OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                  if (out == null) throw new IOException("Cannot create backup");
+                  byte[] buffer = new byte[32768];
+                  int count;
+                  while ((count = input.read(buffer)) != -1) out.write(buffer, 0, count);
+                } catch (IOException failure) {
+                  throw new IOException("Backup not completed. The selected file may be incomplete. "
+                      + "Keep your previous backup and try a new file.", failure);
+                }
+              } finally {
+                if (!staged.delete()) staged.deleteOnExit();
               }
             } else {
               try (InputStream input = getContentResolver().openInputStream(uri)) {

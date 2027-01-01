@@ -13,6 +13,9 @@ name = Path(sys.argv[0]).name
 args = sys.argv[1:]
 root = Path(os.environ['RUNNER_TEMP'])
 with (root/'calls').open('a') as f: f.write(name+' '+' '.join(args)+'\\n')
+if name == 'sudo':
+    # The launcher configures KVM only on disposable CI. Never touch the test host.
+    sys.exit(0 if args == ['chmod', '666', '/dev/kvm'] else 1)
 if name == 'sdkmanager': sys.exit(0)
 if name == 'avdmanager':
     assert os.environ['ANDROID_EMULATOR_HOME'] == os.environ['ANDROID_USER_HOME']
@@ -38,7 +41,7 @@ class EmulatorLauncherTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             tools = root/'bin'; tools.mkdir()
-            for name in ('adb', 'avdmanager', 'sdkmanager', 'emulator'):
+            for name in ('adb', 'avdmanager', 'sdkmanager', 'emulator', 'sudo'):
                 p = tools/name; p.write_text(FAKE); p.chmod(0o755)
             sdk = root/'sdk/emulator'; sdk.mkdir(parents=True)
             (sdk/'emulator').symlink_to(tools/'emulator')

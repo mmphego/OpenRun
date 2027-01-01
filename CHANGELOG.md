@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+## 1.7.3
+
+- Use a three-part app version and APK filename. Keep the upgrade code separate.
+
+- Save outdoor runs and walks together with checkpoint cleanup. Discarding an interrupted recording preserves routes already used by history.
+- Validate the complete expanded backup size before writing the destination. Preserve GPS points and treat invalid imported heart rates as unknown.
+
 - Open a due workout directly from its reminder, snooze once that day, or test the planned workouts notification channel from settings.
 - Preview and record a 10-, 15- or 20-minute timed easy alternative. History retains the original workout identity and the measured effort.
 - Review availability, move or let go of missed sessions, and see full and shorter completions in a local weekly recap.

@@ -36,6 +36,36 @@ public final class SmokeInstrumentation extends Instrumentation {
     try(var db=context.openOrCreateDatabase("upgrade-acceptance.db",Context.MODE_PRIVATE,null);var cursor=db.rawQuery("SELECT value FROM sentinel",null)){
       if(!cursor.moveToFirst()||!cursor.getString(0).equals("retained"))throw new IllegalStateException("SQLite data lost");
     }
+    if (phase.equals("verify")) verifyRecordingRecovery(context);
+  }
+
+  /** Candidate only. Use independent preference files so the seeded upgrade history stays intact. */
+  private void verifyRecordingRecovery(Context context) throws Exception {
+    String nonce = java.util.UUID.randomUUID().toString();
+    String route = "route-" + nonce + ".jsonl";
+    String id = "free:" + nonce;
+    String point = "{\"lat\":0,\"lon\":0,\"time\":100000,\"hr\":140,\"segment\":0}\n";
+    var prefs = context.getSharedPreferences("recording-" + nonce, Context.MODE_PRIVATE);
+    var saved = new RunStore(prefs);
+    try (var out = context.openFileOutput(route, Context.MODE_PRIVATE)) {
+      out.write(point.getBytes(StandardCharsets.UTF_8));
+    }
+    String draft = new org.json.JSONObject().put("id", id).put("route", route).toString();
+    saved.checkpoint(draft);
+    saved.finishRecording(new RunStore.Run(id, LocalDate.now().toString(), 1, 10,
+        5, 2, false, "GPS", route, 140, 600), null, draft);
+    RunStore reopened = new RunStore(prefs);
+    check(reopened.completed(id) && reopened.checkpoint().isEmpty(), "finalise recording");
+    reopened.checkpoint(draft);
+    check(reopened.discardCheckpoint().isEmpty(), "discard preserves history route");
+    var buffer = new java.io.ByteArrayOutputStream();
+    BackupManager.exportTo(context, reopened, buffer);
+    var restored = new RunStore(context.getSharedPreferences("restored-" + nonce, Context.MODE_PRIVATE));
+    BackupManager.restoreFrom(context, restored, new java.io.ByteArrayInputStream(buffer.toByteArray()));
+    String restoredRoute = restored.runs().get(0).routeFile();
+    check(restored.completed(id) && !route.equals(restoredRoute), "restore recording identity");
+    check(point.equals(new String(java.nio.file.Files.readAllBytes(
+        context.getFileStreamPath(restoredRoute).toPath()), StandardCharsets.UTF_8)), "restore route bytes");
   }
 
   private boolean hasText(android.view.View view,String text){

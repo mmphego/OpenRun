@@ -21,7 +21,7 @@ Keep its encrypted offline backup; GitHub secrets alone are not a recovery backu
 
 ## GitHub APK distribution
 
-No Google Play account, service account, package upload or Play deployment is used. Every main build publishes an installable APK directly on GitHub Releases after checks. Publication requires one persistent private signing key. Runner-generated debug keys are never published because successive runners produce incompatible certificates. PR/debug artifacts remain test builds, separate from distribution. Google Play is not involved.
+No Google Play account, service account, package upload or Play deployment is used. An explicitly authorised version tag publishes an installable APK directly on GitHub Releases after checks. Publication requires one persistent private signing key. Runner-generated debug keys are never published because successive runners produce incompatible certificates. PR/debug artifacts remain test builds, separate from distribution. Google Play is not involved.
 
 ## Maintainer setup on your Mac
 
@@ -52,17 +52,15 @@ Create these GitHub **repository Actions Secrets**:
 
 All four secrets plus the public certificate pin are required. Missing or partial configuration fails early; invalid credentials never fall back to debug signing. Packaging verifies the APK certificate against the pinned SHA-256 and refuses publication on mismatch. PR checks have no signing secrets. Only trusted upstream main/tag pushes can sign. Protect main, workflow edits, secrets and the pin variable.
 
-## Automatic releases after merge
+## Tag-only publication
 
-Every push to `main` runs the signed release workflow, including merged PRs. It runs the full host, Android lint/unit/APK and Python checks before signing. Releases use the committed `versionName` and a deterministic Android `versionCode` of `100000 + git rev-list --count HEAD`. Full Git history is required. This gives successive main builds increasing codes for updates with a compatible certificate without version-bump commits or conflicts with parallel feature PRs. Local builds retain the committed versionCode; use the Actions APK for signed upgrades. Do not rewrite main history. A later manual code must exceed the installed automatic code.
+Pushes and merges to main run checks without publishing. After device acceptance and explicit publication approval, create a new vMAJOR.MINOR.PATCH tag matching the committed versionName on main. Never move a published tag. Update CHANGELOG.md for product changes.
 
-Each main build gets a unique tag `v<versionName>-build.<versionCode>`, a signed `OpenRun-<versionName>-<versionCode>-release.apk`, and a SHA-256 file. Release notes identify the actual APK version/code and download filename, with GitHub-generated merged PR/commit notes. The release is staged as a draft, assets uploaded, then published as Latest. Signing and ZIP alignment are verified. These are automated builds; device acceptance and licensing status remain separate.
+Set both versionName and versionCode in app/build.gradle. Use three numeric parts for versionName, for example 1.7.3, and the matching Git tag v1.7.3. The installable file is OpenRun-1.7.3.apk. The Android versionCode is a separate monotonically increasing integer. The first code after the historical 100173 release is 100174. Increment it for every new distributed update. Never derive it from Git history. Do not reuse a candidate code for changed binaries delivered to the same testers.
 
-The committed base version remains `MAJOR.MINOR.PATCH`. Gradle appends `-build.<versionCode>` to the release APK's version name and `-build.<versionCode>-debug` to test builds. Android App info, Profile and Health Connect therefore show the same installed identity. Packaging reads the actual APK manifest with `aapt2` and rejects a mismatched version name, code or package before copying assets. A new filename alone cannot relabel an old APK. The package ID, signing key and versionCode ordering are unchanged.
+The release workflow checks the actual APK manifest against the committed version, integer code and app.rwun package. Both variants use the same version name. Debug packages have a distinct filename and signing certificate. Verify certificate continuity, alignment and a signed seeded upgrade before publishing. Existing tags and assets are historical and must remain intact.
 
-The workflow serializes releases without cancelling active signing runs. GitHub concurrency may coalesce pending pushes during a burst; the newest pending main build includes preceding merges. Published assets are never overwritten on reruns. Failed drafts can be repaired by rerunning the same commit; only draft assets can be replaced. A workflow-created tag does not trigger a second workflow with `GITHUB_TOKEN`.
-
-Optional maintainer tags `vMAJOR.MINOR.PATCH` still work: the tag must match the committed versionName and point to a commit on main. Use new versions for changed source; never move published tags. Do not publish an old main commit as Latest. Update CHANGELOG.md for product changes. No manual tag or version bump is needed for automatic build releases.
+The workflow serializes signing runs. Confirm publication before scheduling another tag. Published binaries are never replaced. Only the current main tip can become Latest.
 
 Get the newest APK from [Latest release](https://github.com/mmphego/OpenRun/releases/latest). Stable signing configuration is required before publishing. Test and report artifacts are retained for 7 days; signed release assets persist.
 
