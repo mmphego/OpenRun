@@ -1947,9 +1947,24 @@ public final class MainActivity extends Activity {
         () -> {
           try {
             if (request == 202) {
-              try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
-                if (out == null) throw new IOException("Cannot create backup");
-                BackupManager.exportTo(this, store, out);
+              // Finish validation and ZIP creation before opening the destination for writing.
+              File staged = File.createTempFile("openrun-export-", ".zip", getCacheDir());
+              try {
+                try (OutputStream file = new BufferedOutputStream(new FileOutputStream(staged))) {
+                  BackupManager.exportTo(this, store, file);
+                }
+                try (InputStream input = new FileInputStream(staged);
+                     OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                  if (out == null) throw new IOException("Cannot create backup");
+                  byte[] buffer = new byte[32768];
+                  int count;
+                  while ((count = input.read(buffer)) != -1) out.write(buffer, 0, count);
+                } catch (IOException failure) {
+                  throw new IOException("Backup not completed. The selected file may be incomplete. "
+                      + "Keep your previous backup and try a new file.", failure);
+                }
+              } finally {
+                if (!staged.delete()) staged.deleteOnExit();
               }
             } else {
               try (InputStream input = getContentResolver().openInputStream(uri)) {

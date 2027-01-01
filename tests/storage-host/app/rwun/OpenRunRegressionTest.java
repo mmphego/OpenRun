@@ -128,12 +128,14 @@ final class OpenRunRegressionTest {
 
   private static void importedHeartRate(Path dir) throws Exception {
     byte[] xml = ActivityFiles.gpx(List.of(
-        new ActivityFiles.Sample(0, 0, FIRST_POINT, 255, 1),
+        new ActivityFiles.Sample(0, 0, FIRST_POINT, 139, 1),
         new ActivityFiles.Sample(0, 0.0002, FIRST_POINT + 10_000, 137, 1),
         new ActivityFiles.Sample(0, 0.0004, FIRST_POINT + 20_000, 0, 1)))
-        .getBytes(StandardCharsets.UTF_8);
+        .replace(">139<", ">255<").getBytes(StandardCharsets.UTF_8);
+    require(new String(xml, StandardCharsets.UTF_8).contains(">255<"), "Invalid HR fixture missing");
     ActivityFiles.Imported imported = ActivityFiles.parse(xml);
     require(imported.points().size() == 3, "Invalid HR removed valid route points");
+    require(imported.points().get(0).hr() == 0, "Invalid sample was retained");
     require(imported.avgHr() == 137, "Missing or invalid HR affected the average");
 
     Context source = context(dir.resolve("source"));
