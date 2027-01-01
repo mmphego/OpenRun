@@ -22,4 +22,4 @@ The review covers commit 0151fae. Source references below are relative to app/sr
 
 ## Reproduce locally
 
-After running the host test suite, run the focused regression runner with JSON_JAR and KXML2_JAR pointing to the two checksum-verified host dependencies. The original demonstration outputs remain local. The storage adapter cannot reproduce actual device disk flushes or process kills. Follow [the device matrix](../tests/device/API-MATRIX.md) and [the S23 checklist](../tests/s23/CHECKLIST.md) for acceptance.
+After running the host test suite, run `bash tests/openrun-regressions.sh` (optionally append case letters) with JSON_JAR and KXML2_JAR pointing to the two checksum-verified host dependencies. The original demonstration outputs remain local. The storage adapter cannot reproduce actual device disk flushes or process kills. Follow [the device matrix](../tests/device/API-MATRIX.md) and [the S23 checklist](../tests/s23/CHECKLIST.md) for acceptance.
