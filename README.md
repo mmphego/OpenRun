@@ -27,7 +27,7 @@ A native Android running and walking app with original branding and code, offlin
 
 The app was previously named Rwun. Its Android package ID `app.rwun`, storage keys and backup formats are retained for compatibility; the display name and distribution name are OpenRun.
 
-The current source candidate is **OpenRun 1.7.2 / local versionCode 28**, adding [daily movement and recovery](docs/DAILY-HEALTH.md) alongside [plan-change history and safe undo](docs/PLAN-CHANGES.md) and [Health Connect reading and writing](docs/HEALTH-CONNECT.md) to the recovered 1.5.0 implementation. Published builds use an automatic increasing versionCode and tags such as `v1.7.2-build.<code>`. A compatible APK upgrade requires the same signing certificate as the installed app.
+The current source candidate is **OpenRun 1.7.3 / versionCode 100174**, adding [daily movement and recovery](docs/DAILY-HEALTH.md) alongside [plan-change history and safe undo](docs/PLAN-CHANGES.md) and [Health Connect reading and writing](docs/HEALTH-CONNECT.md) to the recovered 1.5.0 implementation. Published builds use an automatic increasing versionCode and tags such as `v1.7.2-build.<code>`. A compatible APK upgrade requires the same signing certificate as the installed app.
 
 The current focus is **running and walking**. Historical cycling and strength support code remains in the source to preserve completed work; it is outside the active product roadmap.
 

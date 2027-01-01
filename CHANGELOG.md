@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+## 1.7.3
+
+- Use a three-part app version and APK filename. Keep the upgrade code separate.
+
 - Save outdoor runs and walks together with checkpoint cleanup. Discarding an interrupted recording preserves routes already used by history.
 - Validate the complete expanded backup size before writing the destination. Preserve GPS points and treat invalid imported heart rates as unknown.
 

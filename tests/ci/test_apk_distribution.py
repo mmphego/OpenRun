@@ -19,7 +19,7 @@ class ApkDistributionTest(unittest.TestCase):
                 output.mkdir(parents=True)
                 (output / f'app-{variant}.apk').write_bytes(b'synthetic APK')
                 (output / 'output-metadata.json').write_text(json.dumps({'elements': [
-                    {'versionName': '1.7.0-build.100037', 'versionCode': 100037}]}))
+                    {'versionName': '1.7.0', 'versionCode': 100037}]}))
             tools = root / 'sdk/build-tools/35.0.0'
             tools.mkdir(parents=True)
             for name in ('apksigner', 'zipalign'):
@@ -27,7 +27,7 @@ class ApkDistributionTest(unittest.TestCase):
                 path.write_text('#!/bin/sh\necho \"Signer #1 certificate SHA-256 digest: ' + 'a'*64 + '\"\nexit 0\n')
                 path.chmod(0o700)
             aapt2 = tools / 'aapt2'
-            name = '1.7.0' if wrong_name else '1.7.0-build.100037'
+            name = '1.7.0-build.100037' if wrong_name else '1.7.0'
             code = 100036 if wrong_code else 100037
             aapt2.write_text(f'''#!/bin/sh
 cat <<'BADGING'
@@ -48,7 +48,7 @@ BADGING
             if secrets == 4 and not fail and not mismatch and pin and not wrong_name and not wrong_code:
                 self.assertEqual(result.returncode, 0, result.stderr)
                 variant = 'release'
-                name = f'OpenRun-1.7.0-100037-{variant}.apk'
+                name = 'OpenRun-1.7.0.apk'
                 self.assertTrue((root/'release-assets'/name).exists())
                 subprocess.run(['sha256sum', '-c', name+'.sha256'], cwd=root/'release-assets', check=True, capture_output=True)
                 notes = subprocess.check_output(['python3', str(ROOT/'scripts/release-notes.py'), 'release-assets', variant], cwd=root, text=True)
@@ -79,7 +79,7 @@ BADGING
     def test_unpinned_certificate_rejected(self):
         self.package(4, pin=False)
 
-    def test_manifest_without_build_identity_cannot_be_published(self):
+    def test_legacy_build_suffix_cannot_be_published(self):
         self.package(4, wrong_name=True)
 
     def test_stale_apk_cannot_be_renamed_to_new_build(self):

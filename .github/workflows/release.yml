@@ -28,7 +28,8 @@ jobs:
           version=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$REF_NAME" = "v$version" ]] || { echo 'Version tag must match versionName'; exit 1; }
-          code=$((100000 + $(git rev-list --count HEAD)))
+          code=$(awk '$1 == "versionCode" {print $2}' app/build.gradle)
+          [[ "$code" =~ ^[1-9][0-9]*$ ]]
           echo "tag=$REF_NAME" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "OPENRUN_VERSION_CODE=$code" >> "$GITHUB_ENV"

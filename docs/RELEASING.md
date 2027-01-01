@@ -56,9 +56,9 @@ All four secrets plus the public certificate pin are required. Missing or partia
 
 Pushes and merges to main run checks without publishing. After device acceptance and explicit publication approval, create a new vMAJOR.MINOR.PATCH tag matching the committed versionName on main. Never move a published tag. Update CHANGELOG.md for product changes.
 
-The signed workflow requires full Git history and computes versionCode as 100000 + the number of commits reachable from HEAD. Never rewrite main history. Local builds retain the committed code. Verify that the candidate upgrades the installed version. Signing, APK checks and upgrade gates still apply. The workflow stages the APK and checksum in a draft before publishing.
+Set both versionName and versionCode in app/build.gradle. Use three numeric parts for versionName, for example 1.7.3, and the matching Git tag v1.7.3. The installable file is OpenRun-1.7.3.apk. The Android versionCode is a separate monotonically increasing integer. The first code after the historical 100173 release is 100174. Increment it for every new distributed update. Never derive it from Git history. Do not reuse a candidate code for changed binaries delivered to the same testers.
 
-The committed base version remains `MAJOR.MINOR.PATCH`. Gradle appends `-build.<versionCode>` to the release APK's version name and `-build.<versionCode>-debug` to test builds. Android App info, Profile and Health Connect therefore show the same installed identity. Packaging reads the actual APK manifest with `aapt2` and rejects a mismatched version name, code or package before copying assets. A new filename alone cannot relabel an old APK. The package ID, signing key and versionCode ordering are unchanged.
+The release workflow checks the actual APK manifest against the committed version, integer code and app.rwun package. Both variants use the same version name. Debug packages have a distinct filename and signing certificate. Verify certificate continuity, alignment and a signed seeded upgrade before publishing. Existing tags and assets are historical and must remain intact.
 
 The workflow serializes signing runs. Confirm publication before scheduling another tag. Published binaries are never replaced. Only the current main tip can become Latest.
 
