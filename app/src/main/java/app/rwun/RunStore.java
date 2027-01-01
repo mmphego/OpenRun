@@ -170,23 +170,39 @@ final class RunStore {
   void softDelete(String id){synchronized(LOCK){try{JSONArray rows=new JSONArray(preferences.getString("runs","[]")),keep=new JSONArray();JSONObject removed=null;for(int i=0;i<rows.length();i++){var row=rows.getJSONObject(i);if(row.getString("id").equals(id))removed=row;else keep.put(row);}if(removed==null)return;JSONObject d=v103(),undo=new JSONObject().put("run",removed).put("expires",System.currentTimeMillis()+15*60*1000);JSONArray indoor=d.optJSONArray("indoor");if(indoor!=null){JSONArray retained=new JSONArray();for(int i=0;i<indoor.length();i++){JSONObject row=indoor.getJSONObject(i);if(id.equals("indoor:"+row.getString("id")))undo.put("indoor",row);else retained.put(row);}d.put("indoor",retained);}JSONObject matches=d.optJSONObject("matches");if(matches!=null&&matches.has(id)){undo.put("match",matches.getString(id));matches.remove(id);}d.put("undo",undo);V103Data.validate(d);commit(new PreferenceEdit(preferences).putString("runs",keep.toString()).putString("v103",d.toString()));}catch(Exception e){throw new IllegalArgumentException(e);}}}
   void undoDelete(){synchronized(LOCK){try{JSONObject d=v103(),u=d.optJSONObject("undo");if(u==null||u.getLong("expires")<System.currentTimeMillis())throw new IllegalStateException("The 15-minute undo window has ended");var r=u.getJSONObject("run");JSONArray rows=new JSONArray(preferences.getString("runs","[]"));if(completed(r.getString("id")))throw new IllegalStateException("Activity already restored");rows.put(r);JSONObject check=backupPreferences();check.put("runs",rows.toString());validatePreferences(check);if(u.has("match")){JSONObject matches=d.optJSONObject("matches");if(matches==null)matches=new JSONObject();for(String key:V1State.keys(matches))if(matches.optString(key).equals(u.getString("match")))throw new IllegalStateException("Unmatch the other activity from this workout before restoring this one");matches.put(r.getString("id"),u.getString("match"));d.put("matches",matches);}if(u.has("indoor")){JSONArray indoor=d.optJSONArray("indoor");if(indoor==null)indoor=new JSONArray();indoor.put(u.getJSONObject("indoor"));d.put("indoor",indoor);}d.remove("undo");V103Data.validate(d);commit(new PreferenceEdit(preferences).putString("runs",rows.toString()).putString("v103",d.toString()));}catch(Exception e){throw new IllegalArgumentException(e.getMessage(),e);}}}
 
-  private void matchCompletedTreadmill(JSONObject data, JSONObject active, JSONObject row,
+  private PlanEngine.Session matchCompletedTreadmill(JSONObject data, JSONObject active, JSONObject row,
       JSONObject reflection, String activityId) throws JSONException {
     String planned = active.optString("planned");
     if (planned.isEmpty() || reflection == null || !reflection.optBoolean("complete")
         || !planned.equals(row.optString("planned")) || skipped(planned) || completed(planned))
-      return;
+      return null;
     // Keep partial, beginner and stale sessions in history without claiming a plan completion.
-    if (plannedSessions().stream().noneMatch(s -> (planId() + ":" + s.id()).equals(planned))) return;
+    var target = plannedSessions().stream()
+        .filter(s -> (planId() + ":" + s.id()).equals(planned)).findFirst().orElse(null);
+    if (target == null) return null;
     JSONObject matches = data.optJSONObject("matches");
     if (matches == null) matches = new JSONObject();
     matches.put(activityId, planned);
     data.put("matches", matches);
+    return target;
+  }
+
+  private void retainCompletedTarget(PreferenceEdit edit, PlanEngine.Session target) throws JSONException {
+    // Completion can disable tapering or recovery factors. Keep the target actually run.
+    var after = new RunStore(PreferenceEdit.view(edit.after));
+    if (after.plannedSessions().contains(target)) return;
+    JSONObject targets = object("protectedTargets");
+    targets.put(planId() + ":" + target.id(), new JSONObject()
+        .put("id", target.id()).put("date", target.date().toString())
+        .put("km", target.km()).put("title", target.title())
+        .put("instructions", target.instructions()));
+    PlanChanges.validateTargets(targets);
+    edit.putString("protectedTargets", targets.toString());
   }
 
   void finishIndoor(JSONObject row){finishIndoor(row,0);}
   void finishIndoor(JSONObject row,double calibration){finishIndoor(row,calibration,null);}
-  void finishIndoor(JSONObject row,double calibration,JSONObject reflection){synchronized(LOCK){try{JSONObject d=v103();JSONObject active=d.optJSONObject("activeIndoor");if(active==null||!active.getString("id").equals(row.getString("id"))||!active.getBoolean("paused"))throw new IllegalStateException("This session changed. Reopen its review before saving.");if(!active.getString("kind").equals(row.getString("kind"))||!active.getString("date").equals(row.getString("date")))throw new IllegalArgumentException("Session identity changed");if(calibration!=0){if(!Double.isFinite(calibration)||calibration<.2||calibration>(row.getString("kind").equals("Walk")?1.5:2)||row.optLong("phoneSteps")<100||!row.optString("distanceSource").equals("Machine entered"))throw new IllegalArgumentException("Invalid calibration evidence");JSONObject lengths=d.optJSONObject("stepLengths");if(lengths==null)lengths=new JSONObject();lengths.put(row.getString("kind"),calibration);d.put("stepLengths",lengths);}JSONArray history=d.optJSONArray("indoor");if(history==null)history=new JSONArray();history.put(row);d.put("indoor",history);if(row.optLong("startedAtWall")>0){JSONObject origins=d.optJSONObject("importOrigins");if(origins==null)origins=new JSONObject();String localId=row.getString("kind").equals("Run")?"indoor:"+row.getString("id"):row.getString("id");long begun=row.getLong("startedAtWall"),ended=row.getLong("endedAtWall");origins.put(localId,origin("OpenRun indoor",localId,ended>=begun?begun:0,ended>=begun?ended:0));d.put("importOrigins",origins);}attachCoachReview(d,row.getString("kind").equals("Run")?"indoor:"+row.getString("id"):row.getString("id"),reflection);d.remove("activeIndoor");JSONArray records=new JSONArray(preferences.getString("runs","[]"));if(row.getString("kind").equals("Run")&&!row.isNull("km")){String id="indoor:"+row.getString("id");if(completed(id))throw new IllegalArgumentException("Indoor session already saved");matchCompletedTreadmill(d,active,row,reflection,id);records.put(new JSONObject().put("id",id).put("date",row.getString("date")).put("km",row.getDouble("km")).put("minutes",Math.max(1,row.getLong("seconds")/60)).put("seconds",row.getLong("seconds")).put("rpe",row.getInt("effort")).put("fatigue",row.getInt("fatigue")).put("pain",row.getBoolean("pain")).put("source","Indoor · "+row.optString("distanceSource","Machine entered")).put("route","").put("hr",0).put("workoutType","Indoor run"));}V103Data.validate(d);var edit=new PreferenceEdit(preferences).putString("v103",d.toString()).putString("runs",records.toString());if(row.getBoolean("pain"))edit.putBoolean("rest",true).putString("adaptReason","Pain reported during an indoor session. Review recovery before further training.");commit(edit);}catch(Exception e){throw new IllegalArgumentException(e.getMessage(),e);}}}
+  void finishIndoor(JSONObject row,double calibration,JSONObject reflection){synchronized(LOCK){try{JSONObject d=v103();JSONObject active=d.optJSONObject("activeIndoor");if(active==null||!active.getString("id").equals(row.getString("id"))||!active.getBoolean("paused"))throw new IllegalStateException("This session changed. Reopen its review before saving.");if(!active.getString("kind").equals(row.getString("kind"))||!active.getString("date").equals(row.getString("date")))throw new IllegalArgumentException("Session identity changed");if(calibration!=0){if(!Double.isFinite(calibration)||calibration<.2||calibration>(row.getString("kind").equals("Walk")?1.5:2)||row.optLong("phoneSteps")<100||!row.optString("distanceSource").equals("Machine entered"))throw new IllegalArgumentException("Invalid calibration evidence");JSONObject lengths=d.optJSONObject("stepLengths");if(lengths==null)lengths=new JSONObject();lengths.put(row.getString("kind"),calibration);d.put("stepLengths",lengths);}JSONArray history=d.optJSONArray("indoor");if(history==null)history=new JSONArray();history.put(row);d.put("indoor",history);if(row.optLong("startedAtWall")>0){JSONObject origins=d.optJSONObject("importOrigins");if(origins==null)origins=new JSONObject();String localId=row.getString("kind").equals("Run")?"indoor:"+row.getString("id"):row.getString("id");long begun=row.getLong("startedAtWall"),ended=row.getLong("endedAtWall");origins.put(localId,origin("OpenRun indoor",localId,ended>=begun?begun:0,ended>=begun?ended:0));d.put("importOrigins",origins);}attachCoachReview(d,row.getString("kind").equals("Run")?"indoor:"+row.getString("id"):row.getString("id"),reflection);d.remove("activeIndoor");PlanEngine.Session target=null;JSONArray records=new JSONArray(preferences.getString("runs","[]"));if(row.getString("kind").equals("Run")&&!row.isNull("km")){String id="indoor:"+row.getString("id");if(completed(id))throw new IllegalArgumentException("Indoor session already saved");target=matchCompletedTreadmill(d,active,row,reflection,id);records.put(new JSONObject().put("id",id).put("date",row.getString("date")).put("km",row.getDouble("km")).put("minutes",Math.max(1,row.getLong("seconds")/60)).put("seconds",row.getLong("seconds")).put("rpe",row.getInt("effort")).put("fatigue",row.getInt("fatigue")).put("pain",row.getBoolean("pain")).put("source","Indoor · "+row.optString("distanceSource","Machine entered")).put("route","").put("hr",0).put("workoutType","Indoor run"));}V103Data.validate(d);var edit=new PreferenceEdit(preferences).putString("v103",d.toString()).putString("runs",records.toString());if(row.getBoolean("pain"))edit.putBoolean("rest",true).putString("adaptReason","Pain reported during an indoor session. Review recovery before further training.");if(target!=null)retainCompletedTarget(edit,target);commit(edit);}catch(Exception e){throw new IllegalArgumentException(e.getMessage(),e);}}}
   void deleteIndoorTimeOnly(String id){synchronized(LOCK){if(runs().stream().anyMatch(r->r.sessionId().equals("indoor:"+id)))throw new IllegalStateException("Delete the saved running activity in Progress so it can be undone");try{JSONObject d=v103();JSONArray rows=d.optJSONArray("indoor"),keep=new JSONArray();if(rows!=null)for(int i=0;i<rows.length();i++)if(!rows.getJSONObject(i).getString("id").equals(id))keep.put(rows.getJSONObject(i));d.put("indoor",keep);v103(d);}catch(Exception e){throw new IllegalArgumentException(e);}}}
   void purgeUndo(Context context,boolean replace) { purgeExpiredRoute(context, "undo", "run", replace); }
 
@@ -883,10 +899,8 @@ final class RunStore {
     }
     PreferenceEdit edit=new PreferenceEdit(preferences).putString("moves",moves.toString());
     JSONObject targets=object("protectedTargets");
-    if(targets.has(id)){
-      try{targets.getJSONObject(id).put("date",date.toString());}catch(JSONException e){throw new IllegalStateException(e);}
-      edit.putString("protectedTargets",targets.toString());
-    }
+    // Release the old protected target before previewing a new date.
+    if (targets.remove(id) != null) edit.putString("protectedTargets", targets.toString());
     return edit;
   }
 

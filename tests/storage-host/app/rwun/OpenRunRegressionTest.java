@@ -227,6 +227,10 @@ final class OpenRunRegressionTest {
     Context context = context(dir);
     MoveFixture move = missedMove(context, daysBeforeRace);
     String key = key(move.store(), move.original());
+    if (daysBeforeRace == 7) {
+      move.store().skip(key, true);
+      move.store().skip(key, false);
+    }
     String fingerprint = move.store().proposalFingerprint();
     String preview = move.store().previewMove(fingerprint, key, move.destination());
     double reviewKm = daysBeforeRace == 1 ? 1.5 : 2.0;
@@ -390,6 +394,9 @@ final class OpenRunRegressionTest {
     Context context = context(dir);
     RunStore store = new RunStore(context);
     store.save(new PlanEngine.Config(8, 3, 12, 5, TODAY));
+    var first = store.plannedSessions().get(0);
+    store.v103(store.v103().put("race", new JSONObject().put("planId", store.planId())
+        .put("date", first.date().plusDays(1).toString()).put("km", 5)));
     PlanEngine.Session target = store.plannedSessions().get(0);
     String key = key(store, target);
     JSONObject active = new JSONObject().put("id", "treadmill").put("kind", "Run")
@@ -405,6 +412,7 @@ final class OpenRunRegressionTest {
     require(reopened.completed("indoor:treadmill") && reopened.runs().size() == 1,
         "Indoor save did not preserve one distinct history record");
     require(reopened.completed(key), "Measured treadmill run did not complete its selected workout");
+    require(target.equals(session(reopened, target.id())), "Treadmill completion changed reviewed target");
     var week = reopened.weekEntries(target.date().with(java.time.DayOfWeek.MONDAY), target.date());
     require(week.stream().filter(entry -> entry.session().id().equals(target.id())
         && entry.status().equals("Completed") && entry.activity().sessionId().equals("indoor:treadmill"))

@@ -117,8 +117,13 @@ public final class SmokeInstrumentation extends Instrumentation {
     check(new RunStore(context).completed(key), "treadmill completed due session");
     check(WorkoutReminders.resolve(context, ticket, today) == null, "completed ticket retired");
     var next = sessions.get(1);
-    WorkoutReminders.receive(context, new Intent(Reminders.WORKOUT),
-        next.date().atTime(12, 0).atZone(java.time.ZoneId.systemDefault()));
+    var nextNoon = next.date().atTime(12, 0).atZone(java.time.ZoneId.systemDefault());
+    WorkoutReminders.receive(context, new Intent(Reminders.WORKOUT)
+        .putExtra("expectedWorkout", ticket), nextNoon);
+    check(!WorkoutReminders.ticket(store, next).equals(store.v103().getJSONObject("reminders")
+        .optString("postedTicket")), "stale alarm did not deliver next workout");
+    WorkoutReminders.receive(context, new Intent(Reminders.WORKOUT)
+        .putExtra("expectedWorkout", WorkoutReminders.ticket(store, next)), nextNoon);
     var alerts = context.getSystemService(android.app.NotificationManager.class).getActiveNotifications();
     check(java.util.Arrays.stream(alerts).anyMatch(n -> n.getId() == WorkoutReminders.POST
         && next.title().contentEquals(n.getNotification().extras.getCharSequence(
