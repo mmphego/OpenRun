@@ -593,7 +593,20 @@ final class RunStore {
     return object("skips").optBoolean(id, false);
   }
 
+  private void requireFreeDate(String id, LocalDate date) {
+    for (var s : plannedSessions())
+      if (!(planId() + ":" + s.id()).equals(id)
+          && !skipped(planId() + ":" + s.id())
+          && s.date().equals(date))
+        throw new IllegalArgumentException("Another workout is already scheduled that day.");
+  }
+
   void skip(String id, boolean skip) { synchronized(LOCK) {
+    if (!skip && skipped(id)) {
+      var target = plannedSessions().stream().filter(s -> (planId() + ":" + s.id()).equals(id))
+          .findFirst().orElseThrow(() -> new IllegalArgumentException("Workout is no longer in this plan."));
+      requireFreeDate(id, target.date());
+    }
     JSONObject values = object("skips");
     try {
       values.put(id, skip);
@@ -847,11 +860,7 @@ final class RunStore {
       throw new IllegalArgumentException("Choose a future date within your plan.");
     if (completed(id))
       throw new IllegalArgumentException("Completed workouts cannot be rescheduled.");
-    for (var s : plannedSessions())
-      if (!(planId() + ":" + s.id()).equals(id)
-          && !skipped(planId() + ":" + s.id())
-          && s.date().equals(date))
-        throw new IllegalArgumentException("Another workout is already scheduled that day.");
+    requireFreeDate(id, date);
     JSONObject moves = object("moves");
     try {
       moves.put(id, date.toString());
