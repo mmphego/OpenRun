@@ -13,7 +13,7 @@ Repository: <https://github.com/mmphego/OpenRun>
 
 ## Start every task with repository evidence
 
-1. Inspect the working directory, Git status, current branch, history and remotes.
+1. Read the local handoff in `artifacts/HANDOFF.md` if present and [implementation plan](artifacts/IMPLEMENTATION-PLAN.md). Inspect the working directory, Git status, current branch, history and remotes.
    Preserve existing changes. If the checkout is missing, clone the repository.
 2. Fetch the remote and compare local work with current `origin/main`. Inspect
    relevant open PRs when overlapping work could affect the task. Do not assume a
@@ -72,7 +72,7 @@ complete the relevant checks below; `bash scripts/check.sh` runs the full suite:
 
 ```sh
 python3 scripts/run-host-tests.py
-./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+bash ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
 python3 -m unittest discover -s server -p 'test_*.py' -v
 python3 -m unittest discover -s tests/device -p 'test_*.py' -v
 git diff --check
@@ -87,14 +87,14 @@ git diff --check
   provider/service checks. Report skipped, failed and unavailable checks honestly.
   Host success does not prove GPS, audio, battery, OEM or Health Connect behavior.
 - Device acceptance: [tests/s23/CHECKLIST.md](tests/s23/CHECKLIST.md). The custom
-  instrumentation command is `adb shell am instrument -w app.rwun.test/app.rwun.SmokeInstrumentation`;
+  instrumentation command is `adb -s "$SERIAL" shell am instrument -w app.rwun.test/app.rwun.SmokeInstrumentation`;
   build/install both debug APKs first as documented in the README.
 - Documentation-only changes need content/link review and `git diff --check`;
   do not rebuild the app unless the change affects build or runtime behavior.
 
 ## Git, privacy and delivery
 
-- Before merging an OpenRun PR, install the candidate on the user's S23 and test the affected flows on that device. If the phone or required test conditions are unavailable, report the gap and leave the PR unmerged.
+- Require synthetic emulator acceptance for Android feature merges to develop. Require explicit owner permission before installing or testing on a physical device. Require synthetic emulator acceptance for Android changes entering main. S23 acceptance is not a merge prerequisite. Track unverified hardware behaviour separately and never claim physical validation from emulator results. Documentation-only changes require content, link and diff review.
 - Preserve the existing installed app and its data. Never clear or uninstall it for testing. If signing prevents a compatible update, use a separately packaged QA build and report that it does not verify an in-place upgrade.
 - Default to one focused feature branch and PR per substantial feature. A direct
   update to `main` is allowed when the user explicitly requests it. Commit/push
@@ -116,3 +116,16 @@ git diff --check
 - Finish with the concrete outcome, relevant checks, remaining blockers and the
   commit/PR link. Do not claim success, publication or device validation without
   observing it.
+
+## Iterative development and acceptance
+
+- Keep minSdk 26, target and compile SDK 36, scoped access and user-initiated permissions. Retain existing accessible labels. Separate display state from recording, persistence and provider operations.
+- Start with repository state, resource pressure and the current version's acceptance criteria. Follow the global model assignments. Use Astra for coordination and a fresh independent Astra reviewer for high-risk and release changes, Sol for implementation and routine review, Luna for bounded tasks and Terra for UI. Disclose unavailable choices. Keep expensive checks sequential. Preserve unrelated jobs.
+- Keep over 6 GiB of disk free. Before launching a local emulator stop only this project's own Gradle daemon and require over 6 GiB combined available memory and free swap, with acceptable sustained I/O and memory pressure. Otherwise use disposable CI emulators. On noexec storage invoke shell scripts with bash. Never weaken mount or host settings.
+- Use a named emulator serial and synthetic data. Inspect compact and tall windows, live resizing, normal and enlarged text, light and dark themes, focus order, insets and reachable primary actions. Preserve selection, date, draft, scroll and recording state. Test the result of each tap without corrective actions. Never branch production layouts by device name.
+- Exercise plan creation, review, scheduling, holds and undo, free and planned runs and walks, indoor and outdoor pause, resume, recovery, save, reopen, GPX export, import, duplicate review and backup restore. Test permission denial, cancellation, provider failure, missing sensors, reminders with the app closed and exploratory navigation through every tab. Use timed evidence for distance, clocks and audio. Keep phone, emulator and host evidence distinct.
+- Verify signed clean install and seeded upgrade in disposable environments. Confirm package, signing certificate, version and checksum. Never substitute a debug build for release evidence. Record expected and actual outcomes, device, build, steps, screenshots, failures and blockers in the local version report.
+- Before packaging, trace each changed action through persistence, recovery and export. Have an independent reviewer identify reproducible findings and missing tests. Fix confirmed defects with regressions. Repeat independent review on the integrated fixes and record both passes. Never report self-review as independent.
+- Use feature or fix branches from develop. Integrate tested changes into develop and cut release/<version> for stabilisation. Merge accepted releases to main and synchronise develop. Start emergency hotfixes from main and propagate fixes to develop. Use scoped commits and check the staged file list. Never force-push, publish or create a version tag without explicit authorisation.
+- Monitor reliable five-hour usage before substantial operations, after delegation and at milestones. Below 75% continue normally. At 75% prioritise closing the iteration. At 85% avoid new substantial work and prepare the handoff. At 90% stop development, update the local handoff and pause. Report unavailable or stale readings as unknown. Never infer quota from context length.
+- Update artifacts/HANDOFF.md and local progress at every milestone. Include branch, commits, working changes, tests, blockers, approvals, usage, reset time and exact next steps. Keep the handoff, raw evidence, local reports and progress out of Git. Verify local exclusions and staged paths before committing. Never commit the handoff or schedule an automatic restart.

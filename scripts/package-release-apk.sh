@@ -18,7 +18,7 @@ export RWUN_KEYSTORE_PATH="$RUNNER_TEMP/openrun-release.keystore"
 trap 'rm -f "$RWUN_KEYSTORE_PATH"' EXIT
 umask 077
 printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RWUN_KEYSTORE_PATH"
-./gradlew --no-daemon :app:verifyReleaseSigning :app:assembleRelease
+bash ./gradlew --no-daemon :app:verifyReleaseSigning :app:assembleRelease
 apk="app/build/outputs/apk/$variant/app-$variant.apk"
 python3 "$(dirname "$0")/verify-apk-version.py" "$ANDROID_HOME/build-tools/35.0.0/aapt2" "$apk" "${RWUN_RELEASE_VERSION#v}-build.${OPENRUN_VERSION_CODE}" "$OPENRUN_VERSION_CODE"
 certificate=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk")
