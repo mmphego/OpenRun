@@ -63,6 +63,39 @@ public class GpsRecordingTest {
    assertNull(WorkoutReminders.resolve(app,WorkoutReminders.ticket(store,planned.get(0)),LocalDate.now()));
   }
  }
+ @Test public void matchedWorkoutDoesNotConsumeAnInterruptedRecording() throws Exception {
+  service.discard();
+  RunStore store = new RunStore(app);
+  LocalDate today = LocalDate.now();
+  store.save(new PlanEngine.Config(4,2,12,5,today));
+  String key = store.planId()+":"+store.plannedSessions().get(0).id();
+  store.add(new RunStore.Run("free:other",today.toString(),2,10,5,2,false,"GPS","",0,600));
+  String draft = new org.json.JSONObject().put("id",key).put("date",today.toString())
+      .put("seconds",300).put("km",1.1).put("route","").toString();
+  store.checkpoint(draft);
+  store.matchWorkout("free:other",key);
+  Shadows.shadowOf(app).setComponentNameAndServiceForBindService(
+      new ComponentName(app,TrackingService.class),service.onBind(new Intent()));
+  try(var screen=Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+   MainActivity activity=screen.get();
+   assertEquals(draft,store.checkpoint());
+   NativePlanningTest.click(activity,"Review recording");
+   NativePlanningTest.click(activity,"Review saved portion");
+   AlertDialog choice=(AlertDialog)ShadowDialog.getLatestDialog();
+   assertEquals("Review as free run",choice.getButton(-1).getText().toString());
+   choice.getButton(-2).performClick();
+   assertEquals(draft,store.checkpoint());
+   NativePlanningTest.click(activity,"Review saved portion");
+   ((AlertDialog)ShadowDialog.getLatestDialog()).getButton(-1).performClick();
+   ((AlertDialog)ShadowDialog.getLatestDialog()).getButton(-1).performClick();
+   assertEquals(2,store.runs().size());
+   assertEquals(key,store.v103().getJSONObject("matches").getString("free:other"));
+   assertTrue(store.checkpoint().isEmpty());
+   assertTrue(store.runs().stream().anyMatch(r -> r.sessionId().startsWith("free:")
+       && r.seconds()==300 && r.km()==1.1));
+  }
+ }
+
  @Test public void recoveredShorterSessionWithoutGpsKeepsTimeAndCanBeDeleted() throws Exception {
   service.discard();
   var store=new RunStore(app);
