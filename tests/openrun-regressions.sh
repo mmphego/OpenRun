@@ -15,5 +15,5 @@ classpath="$json_jar:$kxml_jar"
 sources=app/src/main/java
 "${JAVA_HOME:+$JAVA_HOME/bin/}javac" --release 17 -cp "$classpath" -d "$classes" \
   -sourcepath "$sources:tests/storage-host:tests/host" \
-  tests/storage-host/app/rwun/OpenRunRegressionTest.java
+  tests/storage-host/app/rwun/{OpenRunRegressionTest,TrackingService}.java
 "${JAVA_HOME:+$JAVA_HOME/bin/}java" -Xmx192m -cp "$classes:$classpath" app.rwun.OpenRunRegressionTest "$@"

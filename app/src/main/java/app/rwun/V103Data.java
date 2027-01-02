@@ -22,6 +22,16 @@ final class V103Data {
  static void whole(JSONObject d,String k,long low,long high)throws Exception{Object n=d.get(k);if(!(n instanceof Number)||!Double.isFinite(d.getDouble(k))||d.getDouble(k)!=Math.rint(d.getDouble(k))||d.getDouble(k)<low||d.getDouble(k)>high)throw new IllegalArgumentException("Invalid "+k);}
  static IndoorClock clock(JSONObject a)throws Exception{whole(a,"seconds",0,180000);whole(a,"resumed",0,1000000000000000L);return new IndoorClock(a.getLong("seconds"),a.getLong("resumed"),a.getInt("boot"),a.getBoolean("paused"),a.optBoolean("interrupted"));}
  static void clock(JSONObject a,IndoorClock c)throws Exception{a.put("seconds",c.seconds()).put("resumed",c.resumedAt()).put("boot",c.boot()).put("paused",c.paused()).put("interrupted",c.interrupted());}
+ static IndoorClock snapshotIndoorClock(JSONObject active,long elapsed,int boot)throws Exception{
+  IndoorClock previous=clock(active);
+  IndoorClock current=previous.snapshot(elapsed,boot);
+  // Recovery can pause the monotonic timer without having observed a wall-clock end.
+  if(current.paused()&&!previous.paused())active.remove("pausedAtWall");
+  if(previous.boot()!=boot&&active.optBoolean("phoneSteps"))
+   active.put("partialSteps",true).put("stepStatus","Phone restarted · resume to restart step tracking");
+  clock(active,current);
+  return current;
+ }
  static ReminderPlan plan(JSONObject r)throws Exception{for(String k:List.of("start","end","interval","workoutMinute"))whole(r,k,0,1440);Set<Integer> days=new HashSet<>();JSONArray list=r.getJSONArray("days");for(int i=0;i<list.length();i++){Object n=list.get(i);int v=list.getInt(i);if(!(n instanceof Number)||list.getDouble(i)!=v||!days.add(v))throw new IllegalArgumentException("Invalid reminder days");}return new ReminderPlan(r.getBoolean("movement"),r.getBoolean("workouts"),days,r.getInt("start"),r.getInt("end"),r.getInt("interval"),r.getInt("workoutMinute"));}
  static JSONObject reminderDefaults(){try{return new JSONObject().put("movement",false).put("workouts",false).put("days",new JSONArray(List.of(1,2,3,4,5))).put("start",540).put("end",1080).put("interval",60).put("workoutMinute",1080);}catch(Exception e){throw new IllegalStateException(e);}}
  static void sanitiseBackup(JSONObject d)throws Exception{d.remove("activeIndoor");d.remove("undo");d.remove("walkUndo");if(d.has("reminders")){var r=d.getJSONObject("reminders");r.put("movement",false).put("workouts",false);for(String k:List.of("snooze","skip","lastDay","count","lastWorkout","postedTicket","deliveryPlan","delivered","laterUsed","laterAt"))r.remove(k);}}

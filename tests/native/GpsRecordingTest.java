@@ -52,7 +52,7 @@ public class GpsRecordingTest {
     if(i==90 || i==360){looper.idle();assertTrue(service.phase(),service.phase().contains(i==90?"Easy conversational run":"Cool-down"));}
    }
    Shadows.shadowOf(Looper.getMainLooper()).idle();
-   NativePlanningTest.click(screen,"Finish and save");
+   NativePlanningTest.click(screen,"Finish and review");
    ((AlertDialog)ShadowDialog.getLatestDialog()).getButton(-1).performClick();
    assertEquals(1,store.runs().size());assertTrue(store.shorter(key));
    assertEquals(1.8,store.runs().get(0).km(),.01);
@@ -63,6 +63,39 @@ public class GpsRecordingTest {
    assertNull(WorkoutReminders.resolve(app,WorkoutReminders.ticket(store,planned.get(0)),LocalDate.now()));
   }
  }
+ @Test public void matchedWorkoutDoesNotConsumeAnInterruptedRecording() throws Exception {
+  service.discard();
+  RunStore store = new RunStore(app);
+  LocalDate today = LocalDate.now();
+  store.save(new PlanEngine.Config(4,2,12,5,today));
+  String key = store.planId()+":"+store.plannedSessions().get(0).id();
+  store.add(new RunStore.Run("free:other",today.toString(),2,10,5,2,false,"GPS","",0,600));
+  String draft = new org.json.JSONObject().put("id",key).put("date",today.toString())
+      .put("seconds",300).put("km",1.1).put("route","").toString();
+  store.checkpoint(draft);
+  store.matchWorkout("free:other",key);
+  Shadows.shadowOf(app).setComponentNameAndServiceForBindService(
+      new ComponentName(app,TrackingService.class),service.onBind(new Intent()));
+  try(var screen=Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+   MainActivity activity=screen.get();
+   assertEquals(draft,store.checkpoint());
+   NativePlanningTest.click(activity,"Review recording");
+   NativePlanningTest.click(activity,"Review saved portion");
+   AlertDialog choice=(AlertDialog)ShadowDialog.getLatestDialog();
+   assertEquals("Review as free run",choice.getButton(-1).getText().toString());
+   choice.getButton(-2).performClick();
+   assertEquals(draft,store.checkpoint());
+   NativePlanningTest.click(activity,"Review saved portion");
+   ((AlertDialog)ShadowDialog.getLatestDialog()).getButton(-1).performClick();
+   ((AlertDialog)ShadowDialog.getLatestDialog()).getButton(-1).performClick();
+   assertEquals(2,store.runs().size());
+   assertEquals(key,store.v103().getJSONObject("matches").getString("free:other"));
+   assertTrue(store.checkpoint().isEmpty());
+   assertTrue(store.runs().stream().anyMatch(r -> r.sessionId().startsWith("free:")
+       && r.seconds()==300 && r.km()==1.1));
+  }
+ }
+
  @Test public void recoveredShorterSessionWithoutGpsKeepsTimeAndCanBeDeleted() throws Exception {
   service.discard();
   var store=new RunStore(app);
@@ -75,7 +108,7 @@ public class GpsRecordingTest {
       .put("seconds",600).put("km",0).put("route","").put("workoutType",WorkoutFactory.SHORTER).toString());
   Shadows.shadowOf(app).setComponentNameAndServiceForBindService(new ComponentName(app,TrackingService.class),service.onBind(new Intent()));
   try(var activity=Robolectric.buildActivity(MainActivity.class,new Intent().putExtra("destination","Run")).setup().visible()){
-   NativePlanningTest.click(activity.get(),"Recover recorded portion");
+   NativePlanningTest.click(activity.get(),"Review saved portion");
    var review=(AlertDialog)ShadowDialog.getLatestDialog();
    assertTrue(ProgressUiTest.all(review.getWindow().getDecorView()).contains("Distance unavailable"));
    review.getButton(-1).performClick();
@@ -92,7 +125,7 @@ public class GpsRecordingTest {
  @Test public void knownWalkDistanceCanBeSavedWithoutInventingRoute()throws Exception{
   advance(70000);Shadows.shadowOf(app).setComponentNameAndServiceForBindService(new ComponentName(app,TrackingService.class),service.onBind(new Intent()));
   try(var activity=Robolectric.buildActivity(MainActivity.class,new Intent(app,MainActivity.class).putExtra("destination","Run")).setup().visible()){
-   MainActivity screen=activity.get();NativePlanningTest.click(screen,"Finish and save");AlertDialog dialog=(AlertDialog)ShadowDialog.getLatestDialog();EditText value=findEntry(dialog.getWindow().getDecorView(),"Known walking distance in kilometres");assertNotNull(value);value.setText("2");dialog.getButton(-1).performClick();
+   MainActivity screen=activity.get();NativePlanningTest.click(screen,"Finish and review");AlertDialog dialog=(AlertDialog)ShadowDialog.getLatestDialog();EditText value=findEntry(dialog.getWindow().getDecorView(),"Known walking distance in kilometres");assertNotNull(value);value.setText("2");dialog.getButton(-1).performClick();
    var walks=new RunStore(app).walks();assertEquals(1,walks.length());var walk=walks.getJSONObject(0);assertEquals(2,walk.getDouble("km"),0);assertEquals(70,walk.getLong("seconds"));assertEquals("Manual walk distance",walk.getString("source"));assertEquals("",walk.getString("route"));assertTrue(new RunStore(app).runs().isEmpty());
   }
  }

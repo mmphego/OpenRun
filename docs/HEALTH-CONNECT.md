@@ -50,3 +50,9 @@ The Read button immediately displays a busy state. Activity outcomes appear inde
 Read diagnostics shows the device clock, build, local read selections and individual Android permission grants without making new reads or writes. The activity result includes the exact UTC query window, all-source scope and page count. Steps being readable does not establish Exercise access or Garmin workout availability. A zero-session response is reported as a service result, not proof that the source app has no workout. No diagnostic information is uploaded. Distance denial permits time-only imports, but Exercise denial still blocks activity reads.
 
 The installed version is displayed at the top of Health Connect and in Profile. Read diagnostics is beside the result, before the data controls. New APKs include the build number in Android's version name, so App info also identifies the exact build. Older releases displayed only `1.7.2` in Android App info and a stale `1.7.0` label in Profile; neither label could identify the installed build. A successful APK build or upgrade test does not validate Garmin reads on a phone.
+
+### Recovered sessions and distance corrections
+
+A recovered outdoor recording or a walk saved with a corrected distance can be reviewed for export when its original OpenRun GPS identity and recorded times are available. Changing a distance does not turn an imported route into an original recording. The normal selection, permission and review steps still apply.
+
+After a restart, an indoor session that was recording can have a reliable active duration without a recorded end time. OpenRun keeps that activity locally and leaves it out of Health Connect export. A recorded pause time can provide the end of the saved portion. Older saved records have no reliable way to distinguish a real pause from a previously inferred end, so this update leaves them unchanged.
