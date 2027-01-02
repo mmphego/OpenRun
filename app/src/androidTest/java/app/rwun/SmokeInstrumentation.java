@@ -75,15 +75,28 @@ public final class SmokeInstrumentation extends Instrumentation {
     return false;
   }
 
-  private void reminderJourney() throws Exception {
+  private void scheduleClosedReminder() throws Exception {
     Context context=getTargetContext();
     RunStore store=new RunStore(context);
     if(store.config()!=null || !store.runs().isEmpty())throw new IllegalStateException("Requires fresh disposable emulator");
-    var today=LocalDate.now();
-    store.save(new PlanEngine.Config(4,2,12,5,today));
+    var now = java.time.ZonedDateTime.now();
+    var due = now.plusSeconds(25).truncatedTo(java.time.temporal.ChronoUnit.MINUTES).plusMinutes(1);
+    store.save(new PlanEngine.Config(4,2,12,5,due.toLocalDate()));
+    Reminders.channels(context);
+    store.v103(store.v103().put("reminders", V103Data.reminderDefaults()
+        .put("workouts", true).put("workoutMinute", due.getHour()*60 + due.getMinute())));
+    WorkoutReminders.schedule(context, now);
+  }
+
+  private void reminderJourney() throws Exception {
+    Context context = getTargetContext();
+    RunStore store = new RunStore(context);
+    var today = LocalDate.now();
     var sessions=store.plannedSessions();
     var due=sessions.get(0);
     var prefs=store.v103();
+    check(due.date().equals(today) && WorkoutReminders.ticket(store, due).equals(
+        prefs.getJSONObject("reminders").optString("postedTicket")), "alarm delivered today's workout");
     prefs.put("reminders",V103Data.reminderDefaults().put("workouts",true).put("workoutMinute",720));
     store.v103(prefs);
     Reminders.channels(context);
@@ -103,6 +116,34 @@ public final class SmokeInstrumentation extends Instrumentation {
       activity.finish();
     });
     check(store.checkpoint().isEmpty() && store.runs().isEmpty(),"preview did not record");
+    waitForIdleSync();
+    String key = store.planId() + ":" + due.id();
+    String ticket = WorkoutReminders.ticket(store, due);
+    var indoor = new org.json.JSONObject().put("id", "ci-treadmill").put("kind", "Run")
+        .put("date", today.toString()).put("planned", key).put("goal", 30);
+    V103Data.clock(indoor, new IndoorClock(1800, 0, 1, true, false));
+    store.v103(store.v103().put("activeIndoor", indoor));
+    var finished = new org.json.JSONObject(indoor.toString()).put("distanceSource", "Machine entered")
+        .put("km", due.km()).put("effort", 4).put("fatigue", 2).put("pain", false);
+    store.finishIndoor(finished, 0, new org.json.JSONObject().put("stage", -1).put("complete", true));
+    WorkoutReminders.schedule(context, noon);
+    check(new RunStore(context).completed(key), "treadmill completed due session");
+    check(WorkoutReminders.resolve(context, ticket, today) == null, "completed ticket retired");
+    var next = sessions.get(1);
+    var nextNoon = next.date().atTime(12, 0).atZone(java.time.ZoneId.systemDefault());
+    WorkoutReminders.receive(context, new Intent(Reminders.WORKOUT)
+        .putExtra("expectedWorkout", ticket), nextNoon);
+    check(!WorkoutReminders.ticket(store, next).equals(store.v103().getJSONObject("reminders")
+        .optString("postedTicket")), "stale alarm did not deliver next workout");
+    WorkoutReminders.receive(context, new Intent(Reminders.WORKOUT)
+        .putExtra("expectedWorkout", WorkoutReminders.ticket(store, next)), nextNoon);
+    var alerts = context.getSystemService(android.app.NotificationManager.class).getActiveNotifications();
+    check(java.util.Arrays.stream(alerts).anyMatch(n -> n.getId() == WorkoutReminders.POST
+        && next.title().contentEquals(n.getNotification().extras.getCharSequence(
+            android.app.Notification.EXTRA_TITLE))), "next workout posted after treadmill finish");
+    check(WorkoutReminders.ticket(store, next).equals(store.v103().getJSONObject("reminders")
+        .optString("postedTicket")), "exact next workout ticket");
+
   }
 
   private int assertions;
@@ -119,7 +160,7 @@ public final class SmokeInstrumentation extends Instrumentation {
   public void onStart() {
     if(!upgradePhase.isEmpty()){
       Bundle upgradeResult=new Bundle();
-      try{if(upgradePhase.equals("reminder"))reminderJourney();else upgradeData(upgradePhase);upgradeResult.putString("upgradeCheck","passed");finish(-1,upgradeResult);}
+      try{if(upgradePhase.equals("schedule"))scheduleClosedReminder();else if(upgradePhase.equals("reminder"))reminderJourney();else upgradeData(upgradePhase);upgradeResult.putString("upgradeCheck","passed");finish(-1,upgradeResult);}
       catch(Exception error){upgradeResult.putString("upgradeCheck","failed: "+error);finish(1,upgradeResult);}
       return;
     }

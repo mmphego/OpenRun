@@ -60,6 +60,20 @@ final class ActivityFiles {
         String n = p.getName();
         stack.add(n);
         if (root.isEmpty()) root = n;
+        // This importer saves runs. A track's sport is distinct from any point's type.
+        if (root.equals("gpx") && stack.size() == 3 && stack.get(1).equals("trk")
+            && n.equals("type")) {
+          String sport = p.nextText().trim().toLowerCase(Locale.ROOT);
+          stack.remove(stack.size() - 1);
+          if (!sport.isEmpty() && !(cycling
+              ? Set.of("bike", "biking", "cycling", "ride").contains(sport)
+              : Set.of("run", "running", "trail run", "trail running", "trailrunning",
+                  "trail_running", "road running", "road_running").contains(sport))) {
+            throw new IllegalArgumentException("This GPX track does not match the selected sport. "
+                + "Choose a " + (cycling ? "cycling" : "running") + " file.");
+          }
+          continue;
+        }
         if(n.equals("Activity")){String sport=p.getAttributeValue(null,"Sport");if(sport!=null&&!sport.equalsIgnoreCase(cycling?"Biking":"Running"))throw new IllegalArgumentException("File sport does not match the selected activity type");}
         if (n.equals("Activity") && ++activities > 1)
           throw new IllegalArgumentException("Import one Garmin activity at a time.");

@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+## 1.7.4
+
+- Moving a missed workout into race week now saves the reviewed taper. Free the date before restoring a skipped workout.
+- The run importer rejects GPX files marked as walks or other incompatible sports.
+- Finishing a measured planned treadmill run updates the weekly recap and retires its workout reminder. Partial sessions remain in history.
+
 ## 1.7.3
 
 - Use a three-part app version and APK filename. Keep the upgrade code separate.

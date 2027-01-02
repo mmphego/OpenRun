@@ -34,8 +34,12 @@ final class PlanChanges {
           JSONObject protectedRow=new JSONObject(row.toString());
           String oldMove=new JSONObject((String)edit.before.getOrDefault("moves","{}")).optString(key);
           String newMove=new JSONObject((String)edit.after.getOrDefault("moves","{}")).optString(key);
-          if(!before.completed(key) && !newMove.isEmpty() && !newMove.equals(oldMove))
-            protectedRow.put("date",newMove);
+          if (!before.completed(key) && !newMove.isEmpty() && !newMove.equals(oldMove)) {
+            // The user reviewed the recalculated future target, including its taper.
+            // Freezing the missed workout here would undo that review.
+            if (targets.remove(key) != null) changed = true;
+            continue;
+          }
           targets.put(key,protectedRow);changed=true;
         }
       }

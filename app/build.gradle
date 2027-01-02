@@ -9,8 +9,8 @@ android {
         applicationId 'app.rwun'
         minSdk 26
         targetSdk 36
-        versionCode 100174
-        versionName '1.7.3'
+        versionCode 100175
+        versionName '1.7.4'
         testInstrumentationRunner 'app.rwun.SmokeInstrumentation'
         javaCompileOptions { annotationProcessorOptions { arguments += ["room.schemaLocation": "$projectDir/schemas".toString()] } }
     }
