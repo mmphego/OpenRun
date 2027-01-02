@@ -45,7 +45,7 @@ if [[ "${OPENRUN_REMINDER_JOURNEY:-}" == 1 ]]; then
   adb -s emulator-5554 shell svc wifi disable
   adb -s emulator-5554 shell svc data disable
   adb -s emulator-5554 shell pm grant app.rwun android.permission.POST_NOTIFICATIONS
-  phases=(reminder seed verify)
+  phases=(schedule reminder seed verify)
 fi
 for phase in "${phases[@]}"; do
   if [ "$phase" = verify ]; then
@@ -55,5 +55,22 @@ for phase in "${phases[@]}"; do
   fi
   timeout 120 adb -s emulator-5554 shell am instrument -w -e upgradePhase "$phase" app.rwun.test/app.rwun.SmokeInstrumentation | tee "build/reports/upgrade/$phase.txt"
   grep -q 'INSTRUMENTATION_RESULT: upgradeCheck=passed' "build/reports/upgrade/$phase.txt"
+  if [[ "$phase" == schedule ]]; then
+    # A force-stop would cancel alarms. Kill only the background process.
+    device=(adb -s emulator-5554 shell)
+    "${device[@]}" am kill app.rwun
+    sleep 2
+    if "${device[@]}" pidof app.rwun; then echo 'App still running'; exit 1; fi
+    alert='|app.rwun|1032|'
+    "${device[@]}" cmd notification list > build/reports/upgrade/before.txt
+    if grep -Fq "$alert" build/reports/upgrade/before.txt; then echo 'Reminder already posted'; exit 1; fi
+    for attempt in $(seq 1 90); do
+      sleep 2
+      timeout 10 "${device[@]}" cmd notification list > build/reports/upgrade/after.txt
+      if grep -Fq "$alert" build/reports/upgrade/after.txt; then break; fi
+    done
+    grep -F "$alert" build/reports/upgrade/after.txt
+    echo 'Android posted the workout notification after process exit'
+  fi
 done
 printf 'Selected baseline installed and reinstalled in place; synthetic activity, route, hold, preferences, ledger and SQLite sentinel retained.\n'

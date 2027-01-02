@@ -75,15 +75,28 @@ public final class SmokeInstrumentation extends Instrumentation {
     return false;
   }
 
-  private void reminderJourney() throws Exception {
+  private void scheduleClosedReminder() throws Exception {
     Context context=getTargetContext();
     RunStore store=new RunStore(context);
     if(store.config()!=null || !store.runs().isEmpty())throw new IllegalStateException("Requires fresh disposable emulator");
-    var today=LocalDate.now();
-    store.save(new PlanEngine.Config(4,2,12,5,today));
+    var now = java.time.ZonedDateTime.now();
+    var due = now.plusSeconds(25).truncatedTo(java.time.temporal.ChronoUnit.MINUTES).plusMinutes(1);
+    store.save(new PlanEngine.Config(4,2,12,5,due.toLocalDate()));
+    Reminders.channels(context);
+    store.v103(store.v103().put("reminders", V103Data.reminderDefaults()
+        .put("workouts", true).put("workoutMinute", due.getHour()*60 + due.getMinute())));
+    WorkoutReminders.schedule(context, now);
+  }
+
+  private void reminderJourney() throws Exception {
+    Context context = getTargetContext();
+    RunStore store = new RunStore(context);
+    var today = LocalDate.now();
     var sessions=store.plannedSessions();
     var due=sessions.get(0);
     var prefs=store.v103();
+    check(due.date().equals(today) && WorkoutReminders.ticket(store, due).equals(
+        prefs.getJSONObject("reminders").optString("postedTicket")), "alarm delivered today's workout");
     prefs.put("reminders",V103Data.reminderDefaults().put("workouts",true).put("workoutMinute",720));
     store.v103(prefs);
     Reminders.channels(context);
@@ -147,7 +160,7 @@ public final class SmokeInstrumentation extends Instrumentation {
   public void onStart() {
     if(!upgradePhase.isEmpty()){
       Bundle upgradeResult=new Bundle();
-      try{if(upgradePhase.equals("reminder"))reminderJourney();else upgradeData(upgradePhase);upgradeResult.putString("upgradeCheck","passed");finish(-1,upgradeResult);}
+      try{if(upgradePhase.equals("schedule"))scheduleClosedReminder();else if(upgradePhase.equals("reminder"))reminderJourney();else upgradeData(upgradePhase);upgradeResult.putString("upgradeCheck","passed");finish(-1,upgradeResult);}
       catch(Exception error){upgradeResult.putString("upgradeCheck","failed: "+error);finish(1,upgradeResult);}
       return;
     }
