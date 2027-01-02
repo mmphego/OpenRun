@@ -87,6 +87,32 @@ public class HomeNavigationUiTest {
     return (ScrollView)((ViewGroup)root).getChildAt(1);
   }
 
+  @Test public void interruptedWalkTakesPriorityWithoutAPlan() throws Exception {
+    store.checkpoint(new org.json.JSONObject().put("id","walk:interrupted")
+        .put("date",LocalDate.now().toString()).put("seconds",120)
+        .put("km",0.2).put("route","").toString());
+    try(var controller=Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      var activity=controller.get();
+      layout(activity,360,640,"home-interrupted-walk");
+      View root=activity.getWindow().getDecorView();
+      assertNull(NativePlanningTest.find(root,"Start free run"));
+      NativePlanningTest.click(activity,"Review recording");
+      assertNotNull(NativePlanningTest.find(activity.getWindow().getDecorView(),"Review saved portion"));
+      assertFalse(store.checkpoint().isEmpty());
+    }
+  }
+
+  @Test public void holdTakesPriorityOverTodaysWorkout() {
+    store.save(new PlanEngine.Config(4,2,12,5,LocalDate.now()));
+    RuntimeEnvironment.getApplication().getSharedPreferences("rwun",0).edit().putBoolean("rest",true).commit();
+    try(var controller=Robolectric.buildActivity(MainActivity.class).setup().visible()) {
+      var root=controller.get().getWindow().getDecorView();
+      assertTrue(store.resting());
+      assertNotNull(NativePlanningTest.find(root,"Review recovery"));
+      assertNull(NativePlanningTest.find(root,"View workout"));
+    }
+  }
+
   @Test public void noPlanHomeShowsIconsAndActionsWithoutScrolling() throws Exception {
     try(var controller=Robolectric.buildActivity(MainActivity.class).setup().visible()) {
       MainActivity activity=controller.get();
