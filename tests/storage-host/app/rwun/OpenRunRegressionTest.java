@@ -18,7 +18,7 @@ import java.util.Locale;
 import java.util.zip.ZipInputStream;
 import org.json.JSONObject;
 
-/** Synthetic host regressions for the data and training review. Run all cases or select A–G. */
+/** Synthetic host regressions for the data and training review. Run all cases or select A–I. */
 final class OpenRunRegressionTest {
   private static final LocalDate TODAY = LocalDate.now();
   private static final long FIRST_POINT = Instant.parse("2025-01-01T12:00:00Z").toEpochMilli();
@@ -46,11 +46,15 @@ final class OpenRunRegressionTest {
         new Test("D", "walk export stays outside run import", OpenRunRegressionTest::walkingGpx),
         new Test("E", "unskip honors occupied date", OpenRunRegressionTest::unskip),
         new Test("F", "backup capacity includes manifest and all routes", OpenRunRegressionTest::backupCapacity),
-        new Test("G", "measured treadmill completes planned workout", OpenRunRegressionTest::treadmill));
+        new Test("G", "measured treadmill completes planned workout", OpenRunRegressionTest::treadmill),
+        new Test("H", "running indoor reboot leaves export end unknown", dir -> indoorReboot(dir, false)),
+        new Test("H", "paused indoor reboot retains recorded end", dir -> indoorReboot(dir, true)),
+        new Test("I", "recovered and corrected outdoor recordings preserve GPS provenance", OpenRunRegressionTest::gpsExports),
+        new Test("I", "import provenance overrides a GPS display label", OpenRunRegressionTest::importExport));
 
     for (String id : args) {
       require(tests.stream().anyMatch(test -> test.id().equals(id)),
-          "Unknown case " + id + ". Choose one or more of A B C D E F G.");
+          "Unknown case " + id + ". Choose one or more of A B C D E F G H I.");
     }
     int failed = 0;
     int total = 0;
@@ -419,12 +423,102 @@ final class OpenRunRegressionTest {
         .count() == 1, "Weekly recap lost or duplicated the treadmill match");
     var second = reopened.plannedSessions().get(1);
     String next = key(reopened, second);
+    active.put("id", "estimated").put("planned", next).put("date", second.date().toString());
+    reopened.v103(reopened.v103().put("activeIndoor", active));
+    reopened.finishIndoor(new JSONObject(review.toString()).put("id", "estimated")
+        .put("planned", next).put("date", second.date().toString()).put("distanceSource", "Phone steps estimate").put("phoneSteps", 3000).put("stepLength", 0.8).put("km", 2.4),
+        0, new JSONObject().put("stage", -1).put("complete", true));
+    require(!reopened.completed(next) && reopened.completed("indoor:estimated"),
+        "Estimated distance should stay in history without completing a planned run");
+    active.put("date", target.date().toString());
     active.put("id", "partial").put("planned", next);
     reopened.v103(reopened.v103().put("activeIndoor", active));
     reopened.finishIndoor(review.put("id", "partial").put("planned", next), 0,
         new JSONObject().put("stage", -1).put("complete", false));
     require(!reopened.completed(next) && reopened.completed("indoor:partial"),
         "Partial run must remain in history without completing the next workout");
+  }
+
+  private static void indoorReboot(Path dir, boolean paused) throws Exception {
+    Context c = context(dir);
+    RunStore store = new RunStore(c);
+    long end = FIRST_POINT + 600_000;
+    var active = new JSONObject().put("id", "reboot").put("kind", "Walk")
+        .put("date", TODAY.toString()).put("goal", 0).put("startedAtWall", FIRST_POINT);
+    var clock = new IndoorClock(600, 900_000, 1, paused, false);
+    active.put("pausedAtWall", end);
+    V103Data.clock(active, clock);
+    V103Data.snapshotIndoorClock(active, 30_000, 2);
+    store.v103(store.v103().put("activeIndoor", active));
+    var review = new JSONObject(active.toString()).put("km", JSONObject.NULL)
+        .put("effort", 3).put("fatigue", 2).put("pain", false)
+        .put("endedAtWall", end + 3_600_000);
+    store.finishIndoor(review);
+    RunStore reopened = new RunStore(c);
+    var history = reopened.v103().getJSONArray("indoor").getJSONObject(0);
+    require(history.getLong("seconds") == 600, "Recovered duration changed");
+    var candidates = HealthWritePlan.available(c, reopened);
+    if (paused) {
+      require(candidates.size() == 1 && candidates.get(0).end().toEpochMilli() == end,
+          "Export lost the recorded pause endpoint");
+    } else {
+      require(history.optLong("endedAtWall") == 0 && candidates.isEmpty(),
+          "Review time became the end of an interrupted workout");
+    }
+  }
+
+  private static void gpsExports(Path dir) throws Exception {
+    Context c = context(dir);
+    RunStore store = new RunStore(c);
+    long end = FIRST_POINT + 750_000;
+    writeTimestampedRoute(dir);
+    store.add(run("free:original", ROUTE));
+    for (var recording : List.of(
+        exportRun("free:recovered", "Recovered GPS", ROUTE),
+        exportRun("walk:corrected", "Manual walk distance", ""))) {
+      var draft = new JSONObject().put("id", recording.sessionId()).put("route", ROUTE)
+          .put("startedAtWall", FIRST_POINT).put("endedAtWall", end).toString();
+      store.checkpoint(draft);
+      store.finishRecording(recording, null, draft);
+    }
+    RunStore reopened = new RunStore(c);
+    var candidates = HealthWritePlan.available(c, reopened);
+    require(candidates.size() == 3, "Legacy original, recovered run and corrected walk must be selectable");
+    var original = HealthWritePlan.find(c, reopened, "free:original");
+    var recovered = HealthWritePlan.find(c, reopened, "free:recovered");
+    var corrected = HealthWritePlan.find(c, reopened, "walk:corrected");
+    require(original.end().toEpochMilli() == FIRST_POINT + 600_000
+        && recovered.end().toEpochMilli() == end && corrected.end().toEpochMilli() == end
+        && recovered.start().equals(original.start()) && corrected.start().equals(original.start()),
+        "Export endpoints must come from the recording");
+    require(corrected.walking() && corrected.km() == 1
+        && corrected.distanceSource().equals("Manually corrected distance"), "Manual distance was mislabeled");
+  }
+
+  private static void importExport(Path dir) throws Exception {
+    Context c = context(dir);
+    RunStore store = new RunStore(c);
+    writeTimestampedRoute(dir);
+    var imported = exportRun("health:external", "GPS", ROUTE);
+    require(store.importActivity(imported, false, RunStore.origin("Example provider", "provider-id",
+        FIRST_POINT, FIRST_POINT + 600_000)) == RunStore.ImportResult.ADDED, "Import setup failed");
+    RunStore reopened = new RunStore(c);
+    require(HealthWritePlan.available(c, reopened).isEmpty(), "An imported route became selectable");
+    try {
+      HealthWritePlan.find(c, reopened, imported.sessionId());
+      throw new AssertionError("Direct lookup allowed re-export");
+    } catch (IllegalArgumentException expected) {
+      require(expected.getMessage().contains("imported"), "Import rejected for an unrelated reason");
+    }
+  }
+
+  private static RunStore.Run exportRun(String id, String source, String route) {
+    return new RunStore.Run(id, TODAY.toString(), 1, 10, 5, 2, false, source, route, 0, 600);
+  }
+
+  private static void writeTimestampedRoute(Path dir) throws IOException {
+    Files.writeString(dir.resolve(ROUTE), routePoint(0, FIRST_POINT, 0, 0) + "\n"
+        + routePoint(0.01, FIRST_POINT + 600_000, 0, 0) + "\n");
   }
 
   private static byte[] export(Context context, RunStore store) throws Exception {
