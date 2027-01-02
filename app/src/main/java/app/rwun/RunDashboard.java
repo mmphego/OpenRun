@@ -43,6 +43,7 @@ final class RunDashboard extends LinearLayout {
     String start=walking?"Start outdoor walk":"Start free run";
     String remaining=active?tracker.remaining():!locationOn?"Tap "+start+" to open Android Location settings. No session is recording.":!precise?"Tap "+start+" to grant precise location. No session is recording.":"Start outdoors with precise location enabled.";
     String range=active?tracker.paceTarget():"";target.setText(remaining+(range.isEmpty()?"":"\nTarget "+range));
+    heart.setVisibility(tracker != null && tracker.bpm() > 0 ? VISIBLE : GONE);
     heart.setText(tracker!=null&&tracker.bpm()>0?tracker.bpm()+" bpm":"Heart rate not connected");
     gps.setText(active||failed?tracker.status():"Outdoor GPS · walking pad sessions use phone steps or machine distance.");
     gps.setTextColor(active&&tracker.distanceNeedsAttention()?colors.danger:colors.muted);

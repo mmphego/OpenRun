@@ -66,7 +66,7 @@ public class IndoorRecordingTest {
   }
  }
  @Test public void openEndedIndoorWalkStartsWithoutATimeGoal()throws Exception{
-  try(var activity=Robolectric.buildActivity(IndoorActivity.class,new Intent(app,IndoorActivity.class).putExtra("goal",0)).setup().visible()){
+  try(var activity=Robolectric.buildActivity(IndoorActivity.class).setup().visible()){
    assertTrue(text(activity.get().getWindow().getDecorView()).contains("No time goal"));activity.recreate();
    assertTrue(text(activity.get().getWindow().getDecorView()).contains("No time goal"));
    NativePlanningTest.click(activity.get(),"Start indoor session");Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3));
@@ -77,7 +77,7 @@ public class IndoorRecordingTest {
  @Test public void startButtonCreatesStepBasedWalkingPadSession()throws Exception{
   try(var activity=Robolectric.buildActivity(IndoorActivity.class).setup().visible()){
    NativePlanningTest.click(activity.get(),"Start indoor session");Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3));
-   JSONObject active=IndoorState.active(app);assertNotNull(active);assertTrue(active.getBoolean("phoneSteps"));assertEquals(10,active.getInt("goal"));assertEquals("Walk",active.getString("kind"));assertEquals(.70,active.getDouble("length"),0);assertNotNull(NativePlanningTest.find(activity.get().getWindow().getDecorView(),"Your walking-pad walk"));
+   JSONObject active=IndoorState.active(app);assertNotNull(active);assertTrue(active.getBoolean("phoneSteps"));assertEquals(0,active.getInt("goal"));assertEquals("Walk",active.getString("kind"));assertEquals(.70,active.getDouble("length"),0);assertNotNull(NativePlanningTest.find(activity.get().getWindow().getDecorView(),"Your walking-pad walk"));
   }
  }
  @Test public void pendingIndoorSessionDoesNotShowGpsDashboard()throws Exception{
@@ -91,20 +91,35 @@ public class IndoorRecordingTest {
    IndoorActivity a=activity.get();NativePlanningTest.click(a,"Start indoor session");
    assertArrayEquals(new String[]{Manifest.permission.ACTIVITY_RECOGNITION},Shadows.shadowOf(a).getLastRequestedPermission().requestedPermissions);
    a.onRequestPermissionsResult(104,new String[]{Manifest.permission.ACTIVITY_RECOGNITION},new int[]{-1});Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5));
-   assertNull(IndoorState.active(app));assertNotNull(NativePlanningTest.find(a.getWindow().getDecorView(),"Step counting needs Physical activity permission. Tap Start to retry, or turn off Count phone steps to explicitly record time only."));
+   assertNull(IndoorState.active(app));
+   AlertDialog permission=(AlertDialog)ShadowDialog.getLatestDialog();
+   assertEquals("Record time only",permission.getButton(-1).getText().toString());
+   permission.getButton(-1).performClick();
+   Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3));
+   assertFalse(IndoorState.active(app).getBoolean("phoneSteps"));
+   assertTrue(text(a.getWindow().getDecorView()).contains("Time only"));
   }
  }
  @Test public void twoKilometresFromPocketStepsWithoutGps()throws Exception{
   Shadows.shadowOf(app).denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION);
   twoKm();JSONObject active=IndoorState.active(app);assertEquals(2.0006,StepEstimate.km(count(),active.getDouble("length")),.00001);assertFalse(active.getBoolean("stepLengthCalibrated"));assertEquals("Steps detected",active.getString("stepStatus"));
-  try(var activity=Robolectric.buildActivity(IndoorActivity.class).setup().visible()){assertNotNull(NativePlanningTest.find(activity.get().getWindow().getDecorView(),"~2.00"));NativePlanningTest.shot(activity.get(),"16-walking-pad-two-km");}
+  try(var activity=Robolectric.buildActivity(IndoorActivity.class).setup().visible()){assertNotNull(NativePlanningTest.find(activity.get().getWindow().getDecorView(),"~2.00 km"));NativePlanningTest.shot(activity.get(),"16-walking-pad-two-km");}
  }
  @Test public void activeSessionKeepsMetricsAndActionsClearAtLargeFont()throws Exception{
   start();emit(10000,1);emit(10300,120);RuntimeEnvironment.setFontScale(1.6f);
   try(var activity=Robolectric.buildActivity(IndoorActivity.class).setup().visible()){
    View root=activity.get().getWindow().getDecorView();
    assertNotNull(NativePlanningTest.find(root,"Estimated distance"));assertNotNull(NativePlanningTest.find(root,"Duration"));
-   assertNotNull(NativePlanningTest.find(root,"Pause timer"));assertNotNull(NativePlanningTest.find(root,"Finish and review"));
+   root.measure(View.MeasureSpec.makeMeasureSpec(320,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(400,View.MeasureSpec.EXACTLY));
+   root.layout(0,0,320,400);
+   assertVisible(root,"Pause timer");
+   assertVisible(root,"Finish and review");
+   NativePlanningTest.click(activity.get(),"Pause timer");
+   long paused=IndoorState.seconds(app);
+   Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30));
+   assertEquals(paused,IndoorState.seconds(app));
+   NativePlanningTest.click(activity.get(),"Resume timer");
+   assertFalse(IndoorState.active(app).getBoolean("paused"));
    assertNotNull(NativePlanningTest.find(root,"Recording diagnostics"));assertNotNull(NativePlanningTest.find(root,"Discard indoor session"));
    NativePlanningTest.shot(activity.get(),"walking-pad-active-clean-large-font");
   }finally{RuntimeEnvironment.setFontScale(1f);}
@@ -162,8 +177,66 @@ public class IndoorRecordingTest {
    NativePlanningTest.click(activity.get(),"Finish and review");AlertDialog dialog=(AlertDialog)ShadowDialog.getLatestDialog();NativePlanningTest.editView(dialog.getWindow().getDecorView(),"Machine distance in km · optional").setText("2.2");
    CheckBox calibrate=NativePlanningTest.find(dialog.getWindow().getDecorView(),"Calibrate future sessions from this machine distance and detected steps");assertTrue(calibrate.isEnabled());calibrate.setChecked(true);dialog.getButton(-1).performClick();
    JSONObject state=new RunStore(app).v103(),row=state.getJSONArray("indoor").getJSONObject(0);assertEquals(2.2,row.getDouble("km"),0);assertEquals("Machine entered",row.getString("distanceSource"));assertEquals(2200d/2858,state.getJSONObject("stepLengths").getDouble("Walk"),.000001);
+   activity.recreate();
+   String receipt=text(activity.get().getWindow().getDecorView());
+   assertTrue(receipt.contains("Indoor walk saved"));
+   assertTrue(receipt.contains("2.20 km · Machine entered"));
+   assertTrue(receipt.contains("Active time")&&receipt.contains("Elapsed time"));
+   NativePlanningTest.click(activity.get(),"View saved activity");
+   Intent destination=Shadows.shadowOf(activity.get()).getNextStartedActivity();
+   assertEquals(TrainingActivity.class.getName(),destination.getComponent().getClassName());
+   assertEquals("indoorHistory",destination.getStringExtra("screen"));
+   assertEquals(1,new RunStore(app).v103().getJSONArray("indoor").length());
   }
  }
+ @Test public void plannedSetupShowsTheLinkedWorkoutAndStartsIt()throws Exception{
+  RunStore store=new RunStore(app);
+  store.save(new PlanEngine.Config(8,3,12,5,java.time.LocalDate.now()));
+  var workout=store.plannedSessions().get(0);
+  String id=store.planId()+":"+workout.id();
+  try(var activity=Robolectric.buildActivity(IndoorActivity.class,new Intent(app,IndoorActivity.class).putExtra("planned",id)).setup().visible()){
+   View root=activity.get().getWindow().getDecorView();
+   assertTrue(text(root).contains(workout.title()));
+   assertNull(NativePlanningTest.find(root,"Calibrate step length"));
+   NativePlanningTest.click(activity.get(),"How distance works");
+   assertNotNull(((AlertDialog)ShadowDialog.getLatestDialog()).getButton(-1));
+   ((AlertDialog)ShadowDialog.getLatestDialog()).dismiss();
+   NativePlanningTest.click(activity.get(),"Start indoor session");
+   Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3));
+   JSONObject active=IndoorState.active(app);
+   assertEquals(id,active.getString("planned"));
+   assertEquals("Run",active.getString("kind"));
+   assertFalse(store.completed(id));
+  }
+ }
+ @Test public void rebootReviewShowsOnlyTheCheckpointAndCanReturnToPaused()throws Exception{
+  IndoorState.start(app,"Walk",0,null,false);
+  ShadowSystemClock.advanceBy(Duration.ofSeconds(70));
+  IndoorState.snapshot(app);
+  ShadowSystemClock.advanceBy(Duration.ofMinutes(10));
+  android.provider.Settings.Global.putInt(app.getContentResolver(),android.provider.Settings.Global.BOOT_COUNT,2);
+  try(var activity=Robolectric.buildActivity(IndoorActivity.class).setup().visible()){
+   IndoorActivity a=activity.get();
+   assertEquals(70,IndoorState.seconds(app));
+   NativePlanningTest.click(a,"Review saved portion");
+   ((AlertDialog)ShadowDialog.getLatestDialog()).getButton(-2).performClick();
+   assertTrue(IndoorState.active(app).getBoolean("paused"));
+   assertFalse(IndoorState.active(app).getBoolean("reviewPending"));
+   NativePlanningTest.click(a,"Review saved portion");
+   ((AlertDialog)ShadowDialog.getLatestDialog()).getButton(-1).performClick();
+   assertEquals(70,new RunStore(app).v103().getJSONArray("indoor").getJSONObject(0).getLong("seconds"));
+   assertTrue(text(a.getWindow().getDecorView()).contains("Elapsed time unavailable"));
+  }
+ }
+
+ private static void assertVisible(View root,String label){
+  View action=NativePlanningTest.find(root,label);
+  assertNotNull(label,action);
+  android.graphics.Rect visible=new android.graphics.Rect();
+  assertTrue(label,action.getGlobalVisibleRect(visible));
+  assertEquals(label,action.getHeight(),visible.height());
+ }
+
  @Test public void revokedPermissionMarksStepsPartial()throws Exception{
   start();emit(10000,1);emit(10100,60);Shadows.shadowOf(app).denyPermissions(Manifest.permission.ACTIVITY_RECOGNITION);IndoorStepService.sync(app);JSONObject a=IndoorState.active(app);assertEquals(100,a.getLong("phoneStepCount"));assertTrue(a.getBoolean("partialSteps"));assertTrue(a.getString("stepStatus").contains("permission"));
  }

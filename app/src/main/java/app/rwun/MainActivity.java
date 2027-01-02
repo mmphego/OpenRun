@@ -262,6 +262,7 @@ public final class MainActivity extends Activity {
     pageScroll.addView(content);root.addView(pageScroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
     View separator=new View(this);separator.setBackgroundColor(palette.outline);root.addView(separator,new LinearLayout.LayoutParams(-1,dp(1)));
     root.addView(bottomNavigation());
+    if(tab.equals("Today") && !creatingPlan && recordingPriority()) return;
     if(config==null&&(tab.equals("Today")||tab.equals("Plan"))){setup();return;}
     if(creatingPlan){setup();return;}
     switch(tab){case "Plan":if(planSchedule)plan();else planHub();break;case "Calendar":calendar();break;case "Run":recording();break;case "Progress":progress();break;case "Profile":settings();break;case "Coach":coach();break;default:today();}
@@ -446,9 +447,9 @@ public final class MainActivity extends Activity {
   private void setup(){
     if(setupStep<0){
       content.addView(text("Your next start line.",22,true));content.addView(text("A plan for your running. Room to walk every day.",17,false));PlanningUi.gap(this,content,12);
+      freeActivityActions();
       content.addView(PlanningUi.compactChoice(this,R.drawable.ic_assignment,"Create my plan","Choose your goal or find a race.",()->openRace("goal")));
       content.addView(PlanningUi.compactChoice(this,R.drawable.ic_volume_up,"AI Coach","Use your own OpenAI or Gemini API key.",()->startActivity(new Intent(this,AiCoachActivity.class))));
-      freeActivityActions();
       content.addView(PlanningUi.compactChoice(this,R.drawable.ic_directions_walk,"Walking pad & treadmill","Indoor time, steps and optional distance.",()->openIndoor(null)));
       content.addView(button("Movement reminders",()->openTraining("reminders")));return;
     }
@@ -576,13 +577,83 @@ public final class MainActivity extends Activity {
     return null;
   }
 
+  private void reviewRecovery() {
+      String fingerprint=store.proposalFingerprint();
+      new AlertDialog.Builder(this).setTitle("Resume training?").setMessage("Resume only when appropriate for your symptoms. The next seven days will use 80% of base distance. OpenRun cannot assess injury readiness.").setNegativeButton("Stay paused",null).setPositiveButton("Resume",(d,w)->{try{store.resumeTraining(fingerprint);Reminders.schedule(this);WorkoutWidget.updateAll(this);render();}catch(Exception e){error(e);}}).show();
+  }
+
+  private void returnToRecording() {
+    creatingPlan=false;
+    tab="Run";
+    render();
+  }
+
+  private boolean recordingPriority() {
+    if (startingRun || tracker != null && tracker.active()) {
+      boolean walk = tracker != null && tracker.active() ? tracker.walking() : walkMode;
+      String sport = walk ? "walk" : "run";
+      String state = startingRun ? "Starting" : tracker.paused() ? "Paused" : "Recording";
+      content.addView(text(state + " · " + sport, 24, true));
+      if (!startingRun) content.addView(text(ProgressViews.time(tracker.seconds()) + " active", 18, false));
+      content.addView(button("Return to " + sport, this::returnToRecording));
+      return true;
+    }
+    if (store.indoorPending()) {
+      content.addView(text("Indoor session in progress", 24, true));
+      content.addView(button("Return to indoor session", () -> openIndoor(null)));
+      return true;
+    }
+    String draft = store.checkpoint();
+    if (!draft.isEmpty()) {
+      if (savedCheckpoint(draft)) return true;
+      content.addView(text("Interrupted recording", 24, true));
+      try {
+        JSONObject data = new JSONObject(draft);
+        double km = data.optDouble("km",0);
+        long seconds = data.optLong("seconds",0);
+        content.addView(text((seconds > 0 ? ProgressViews.time(seconds) + " active" : "Time unavailable")
+            + " · " + (km > 0 ? ProgressViews.distance(km) : "Distance unavailable"), 16, false));
+      } catch (JSONException ignored) { /* Keep the draft available for review. */ }
+      content.addView(text("Time after the last checkpoint is excluded.", 16, false));
+      content.addView(button("Review recording", this::returnToRecording));
+      return true;
+    }
+    if (store.resting()) {
+      content.addView(text("Training paused", 24, true));
+      content.addView(button("Review recovery", this::reviewRecovery));
+      content.addView(text(store.adaptation(), 16, false));
+      return true;
+    }
+    return false;
+  }
+
+  private boolean savedCheckpoint(String draft) {
+    try {
+      String id = new JSONObject(draft).getString("id");
+      synchronized (RunStore.LOCK) {
+        if (!draft.equals(store.checkpoint()) || !store.completed(id)) return false;
+        store.clearCheckpoint();
+      }
+      content.addView(text("Activity already saved", 22, true));
+      content.addView(button("View saved activity", () -> {
+        tab = "Progress";
+        walkProgress = id.startsWith("walk:");
+        performance = false;
+        render();
+        if (!walkProgress) store.runs().stream().filter(r -> r.sessionId().equals(id))
+            .findFirst().ifPresent(this::activityDetail);
+      }));
+      return true;
+    } catch (JSONException ignored) { return false; }
+  }
+
   private void today() {
     content.addView(text("Your training, today.",30,true));
     LocalDate date=LocalDate.now();
     content.addView(text(date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")),14,false));
-    if(store.resting()){LinearLayout hold=card();hold.addView(text("Training paused",20,true));hold.addView(text(store.adaptation(),15,false));}
-    if((tracker!=null&&tracker.active())||store.indoorPending()||!store.checkpoint().isEmpty())content.addView(button("Return to your session",()->{if(store.indoorPending())openIndoor(null);else{tab="Run";render();}}));
     var next=nextCoachedSession();
+    boolean due=next!=null && next.date().equals(date);
+    if(!due) freeActivityActions();
     LinearLayout hero=card();
     hero.setBackground(rounded(palette.tonal));
     String heading=next==null?"MAKE ROOM TO MOVE":next.date().equals(date)?"TODAY’S WORKOUT":"NEXT SCHEDULED WORKOUT";
@@ -591,7 +662,7 @@ public final class MainActivity extends Activity {
     hero.addView(text(next==null?"Choose a run, a walk, or a few minutes on your walking pad.":PlanEngine.distance(next.km())+" · "+next.date().format(DateTimeFormatter.ofPattern("EEE, d MMM")),16,false));
     content.addView(button("This week",this::openWeek));
     if(next!=null){hero.addView(button("View workout",()->detail(next)));shorterAction(hero,next);}
-    freeActivityActions();
+    if(due) freeActivityActions();
     planOverview();
     coachPreview();
     LinearLayout indoor=card();row(indoor,R.drawable.ic_directions_walk,"Walking pad & treadmill","Phone steps and estimated distance · no GPS",()->openIndoor(null));
@@ -958,10 +1029,8 @@ public final class MainActivity extends Activity {
     if(startingRun){content.addView(text("Starting GPS recording…",22,true));content.addView(text("Waiting for the recorder to confirm. Your recording has not been confirmed yet.",15,false));content.addView(new ProgressBar(this));}
     else if (tracker != null && tracker.active()) {
       pauseControl=button(tracker.paused()?"Resume session":"Pause session",()->{tracker.togglePause();updateDashboard();});
-      content.addView(pauseControl);
-      content.addView(
-          button(
-              "Finish and save",
+      Button finishControl = button(
+              "Finish and review",
               () -> {
                 TrackingService recording = tracker;
                 RunStore.Run preview = recording.pending(5, 2, false);
@@ -979,7 +1048,13 @@ public final class MainActivity extends Activity {
                     recording.target(),
                     recording::saved,
                     r);
-              }));
+                    updateDashboard();
+              });
+      updateDashboard();
+      LinearLayout controls = column();
+      controls.setPadding(dp(12), dp(4), dp(12), dp(4));
+      controls.addView(UiKit.actionPair(this, pauseControl, finishControl));
+      root.addView(controls, root.indexOfChild(pageScroll)+1);
       content.addView(button("Repeat current instruction",()->tracker.repeatCue()));
       content.addView(button("GPS recording details",()->new AlertDialog.Builder(this).setTitle("GPS recording details").setMessage(tracker.gpsDetails()).setPositiveButton("Done",null).show()));
       content.addView(button("Connect wearable heart rate", this::wearable));
@@ -1000,16 +1075,17 @@ public final class MainActivity extends Activity {
                       .show()));
     } else if (!store.checkpoint().isEmpty()) {
       String interrupted = store.checkpoint();
+      if (savedCheckpoint(interrupted)) return;
       content.addView(
           text(
               "Interrupted recording found. Unrecorded time is excluded. Recover the saved distance"
                   + " and route, or discard it.",
               16,
               false));
-      content.addView(button("Recover recorded portion", this::recover));
+      content.addView(button("Review saved portion", this::recover));
       content.addView(
           button(
-              "Discard interrupted run",
+              "Discard unsaved recording",
               () ->
                   new AlertDialog.Builder(this)
                       .setTitle("Discard interrupted recording?")
@@ -1177,8 +1253,8 @@ public final class MainActivity extends Activity {
                         dialog.dismiss();
                         tab = "Progress";
                         render();
-                        if(id.startsWith("walk:")){walkProgress=true;performance=false;render();new AlertDialog.Builder(this).setTitle("Walk saved").setMessage((savedDistance>0?"Your walking time and distance are saved separately from running. ":"Your walking time is saved. No distance was measured; use Correct walking distance if you know it. ")+(pain.isChecked()?"Your training hold is active.":"Your running plan is unchanged.")).setPositiveButton("Done",null).show();return;}
-                        String debrief=CoachingMemory.debrief(store);
+                        if(id.startsWith("walk:")){walkProgress=true;performance=false;render();new AlertDialog.Builder(this).setTitle("Walk saved").setMessage(savedSummary(savedRecord, reviewedDraft)+(savedDistance>0?"Your walking time and distance are saved separately from running. ":"Your walking time is saved. No distance was measured; use Correct walking distance if you know it. ")+(pain.isChecked()?"Your training hold is active.":"Your running plan is unchanged.")).setPositiveButton("Done",null).show();return;}
+                        String debrief=savedSummary(savedRecord, reviewedDraft)+CoachingMemory.debrief(store);
                         if (!date.equals(LocalDate.now().toString())) {new AlertDialog.Builder(this).setTitle("Run saved").setMessage(debrief).setPositiveButton("Done",null).show();return;}
                         if(store.resting()&&!pain.isChecked()) {new AlertDialog.Builder(this).setTitle("Run saved").setMessage("Your training hold is still active.\n\n"+debrief).setPositiveButton("Done",null).show();return;}
                         AdaptiveCoach.Advice advice =
@@ -1219,6 +1295,31 @@ public final class MainActivity extends Activity {
                       }
                     }));
     dialog.show();
+  }
+
+  private String savedSummary(RunStore.Run run, String draft) {
+    String distance = run.km()>0 ? ProgressViews.distance(run.km()) : "Distance unavailable";
+    String time = ProgressViews.time(run.seconds()) + " active";
+    if (!draft.isEmpty()) {
+      try {
+        JSONObject data = new JSONObject(draft);
+        long start = data.optLong("startedAtWall"), end = data.optLong("endedAtWall");
+        if (run.sessionId().equals(data.optString("id")) && start>0 && end>start
+            && (end-start)/1000 >= run.seconds()) {
+          time += " · " + ProgressViews.time((end-start)/1000) + " elapsed";
+        }
+      } catch (JSONException ignored) { /* Active duration is still available. */ }
+    }
+    String workout = "";
+    if (config != null && run.sessionId().startsWith(store.planId()+":")) {
+      for (var session : sessions()) {
+        if (key(session).equals(run.sessionId())) {
+          workout = "\nWorkout · " + session.title();
+          break;
+        }
+      }
+    }
+    return distance + " · " + run.source() + "\n" + time + workout + "\n\n";
   }
 
   private String recoveredWorkoutType(String id){try{JSONObject cp=new JSONObject(store.checkpoint());return id.equals(cp.optString("id"))?cp.optString("workoutType","Unstructured"):"Unstructured";}catch(Exception ignored){return "Unstructured";}}
@@ -1430,10 +1531,7 @@ public final class MainActivity extends Activity {
     row(data,R.drawable.ic_info,"Health data & privacy","Access, local storage and deletion",()->startActivity(new Intent(this,HealthPrivacyActivity.class)));
     content.addView(text("Adaptive training", 22, true));
     content.addView(text(store.adaptation(), 16, false));
-    if(store.resting())content.addView(button("Review and resume training",()->{
-      String fingerprint=store.proposalFingerprint();
-      new AlertDialog.Builder(this).setTitle("Resume training?").setMessage("Resume only when appropriate for your symptoms. The next seven days will use 80% of base distance. OpenRun cannot assess injury readiness.").setNegativeButton("Stay paused",null).setPositiveButton("Resume",(d,w)->{try{store.resumeTraining(fingerprint);Reminders.schedule(this);WorkoutWidget.updateAll(this);render();}catch(Exception e){error(e);}}).show();
-    }));
+    if(store.resting())content.addView(button("Review and resume training",this::reviewRecovery));
     content.addView(button("Manage training plan",()->{tab="Plan";planSchedule=false;render();}));
     content.addView(
         text(

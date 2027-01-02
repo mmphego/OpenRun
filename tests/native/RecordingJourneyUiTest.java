@@ -52,7 +52,7 @@ public class RecordingJourneyUiTest {
       assertTrue(recorder.startFailure(),recorder.active());
       long started = SystemClock.elapsedRealtime();
       Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
-      NativePlanningTest.click(activity,"Finish and save");
+      NativePlanningTest.click(activity,"Finish and review");
       var error = (AlertDialog) ShadowDialog.getLatestDialog();
       assertTrue(error.isShowing());
       assertFalse("Unavailable distance must not pause an active recording",recorder.paused());
@@ -65,11 +65,12 @@ public class RecordingJourneyUiTest {
       ShadowSystemClock.advanceBy(Duration.ofSeconds(12));
       recorder.onLocationChanged(List.of(point(started+2000,18.4),point(started+12000,18.4002)));
       assertTrue("Synthetic fixes should give the run distance",recorder.km()>0);
-      NativePlanningTest.click(activity,"Finish and save");
+      NativePlanningTest.click(activity,"Finish and review");
       var review = (AlertDialog) ShadowDialog.getLatestDialog();
       review.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
       var saved = (AlertDialog) ShadowDialog.getLatestDialog();
       assertNotNull(NativePlanningTest.find(saved.getWindow().getDecorView(),"Run saved"));
+      assertTrue(ProgressUiTest.all(saved.getWindow().getDecorView()).contains(" active"));
       saved.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
       Shadows.shadowOf(Looper.getMainLooper()).idle();
 
