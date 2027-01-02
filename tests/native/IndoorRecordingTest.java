@@ -229,6 +229,24 @@ public class IndoorRecordingTest {
   }
  }
 
+ @Test public void notificationCannotResumeAnOpenReview() throws Exception {
+  IndoorState.start(app,"Walk",0,null,false);
+  ShadowSystemClock.advanceBy(Duration.ofSeconds(10));
+  String id=IndoorState.active(app).getString("id");
+  assertTrue(IndoorState.finishForReview(app,id));
+  new Reminders().onReceive(app,new android.content.Intent(Reminders.TOGGLE).putExtra("session",id));
+  assertTrue(IndoorState.active(app).getBoolean("paused"));
+  assertTrue(IndoorState.active(app).getBoolean("reviewPending"));
+ }
+
+ @Test public void immediateFinishDoesNotLockResume() throws Exception {
+  IndoorState.start(app,"Walk",0,null,false);
+  String id=IndoorState.active(app).getString("id");
+  assertFalse(IndoorState.finishForReview(app,id));
+  assertFalse(IndoorState.active(app).optBoolean("reviewPending"));
+  assertFalse(IndoorState.active(app).getBoolean("paused"));
+ }
+
  @Test public void alreadySavedRecoveryRetiresOnlyTheStaleCheckpoint()throws Exception{
   IndoorState.start(app,"Walk",0,null,false);
   ShadowSystemClock.advanceBy(Duration.ofSeconds(70));
