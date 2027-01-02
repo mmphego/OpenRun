@@ -227,6 +227,10 @@ final class OpenRunRegressionTest {
     Context context = context(dir);
     MoveFixture move = missedMove(context, daysBeforeRace);
     String key = key(move.store(), move.original());
+    if (daysBeforeRace == 7) {
+      move.store().skip(key, true);
+      move.store().skip(key, false);
+    }
     String fingerprint = move.store().proposalFingerprint();
     String preview = move.store().previewMove(fingerprint, key, move.destination());
     double reviewKm = daysBeforeRace == 1 ? 1.5 : 2.0;
@@ -266,6 +270,9 @@ final class OpenRunRegressionTest {
     String gpx = ActivityFiles.gpx(points);
     ActivityFiles.Imported compatibleRun = ActivityFiles.parse(gpx.getBytes(StandardCharsets.UTF_8));
     // Use the same walk markup as the native export path.
+    String running = gpx.replace("<trkseg>", "<type> Running </type><trkseg>");
+    require(!running.equals(gpx), "Running fixture lacks a track segment");
+    ActivityFiles.parse(running.getBytes(StandardCharsets.UTF_8));
     byte[] walkGpx = gpx.replace("OpenRun run</name>", "OpenRun walk</name><type>Walking</type>")
         .getBytes(StandardCharsets.UTF_8);
 
@@ -387,6 +394,9 @@ final class OpenRunRegressionTest {
     Context context = context(dir);
     RunStore store = new RunStore(context);
     store.save(new PlanEngine.Config(8, 3, 12, 5, TODAY));
+    var first = store.plannedSessions().get(0);
+    store.v103(store.v103().put("race", new JSONObject().put("planId", store.planId())
+        .put("date", first.date().plusDays(1).toString()).put("km", 5)));
     PlanEngine.Session target = store.plannedSessions().get(0);
     String key = key(store, target);
     JSONObject active = new JSONObject().put("id", "treadmill").put("kind", "Run")
@@ -402,6 +412,19 @@ final class OpenRunRegressionTest {
     require(reopened.completed("indoor:treadmill") && reopened.runs().size() == 1,
         "Indoor save did not preserve one distinct history record");
     require(reopened.completed(key), "Measured treadmill run did not complete its selected workout");
+    require(target.equals(session(reopened, target.id())), "Treadmill completion changed reviewed target");
+    var week = reopened.weekEntries(target.date().with(java.time.DayOfWeek.MONDAY), target.date());
+    require(week.stream().filter(entry -> entry.session().id().equals(target.id())
+        && entry.status().equals("Completed") && entry.activity().sessionId().equals("indoor:treadmill"))
+        .count() == 1, "Weekly recap lost or duplicated the treadmill match");
+    var second = reopened.plannedSessions().get(1);
+    String next = key(reopened, second);
+    active.put("id", "partial").put("planned", next);
+    reopened.v103(reopened.v103().put("activeIndoor", active));
+    reopened.finishIndoor(review.put("id", "partial").put("planned", next), 0,
+        new JSONObject().put("stage", -1).put("complete", false));
+    require(!reopened.completed(next) && reopened.completed("indoor:partial"),
+        "Partial run must remain in history without completing the next workout");
   }
 
   private static byte[] export(Context context, RunStore store) throws Exception {

@@ -781,8 +781,13 @@ public final class MainActivity extends Activity {
           button(
               "Unskip workout",
               () -> {
-                store.skip(key(session), false);Reminders.schedule(this);
-                detail(session);
+                try {
+                  store.skip(key(session), false);
+                  Reminders.schedule(this);
+                  detail(session);
+                } catch (IllegalArgumentException conflict) {
+                  error(conflict);
+                }
               }));
       return;
     }
