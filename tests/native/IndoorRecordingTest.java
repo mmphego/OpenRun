@@ -229,6 +229,29 @@ public class IndoorRecordingTest {
   }
  }
 
+ @Test public void alreadySavedRecoveryRetiresOnlyTheStaleCheckpoint()throws Exception{
+  IndoorState.start(app,"Walk",0,null,false);
+  ShadowSystemClock.advanceBy(Duration.ofSeconds(70));
+  IndoorState.toggle(app);
+  JSONObject checkpoint=IndoorState.active(app);
+  String id=checkpoint.getString("id");
+  RunStore store=new RunStore(app);
+  store.finishIndoor(new JSONObject().put("id",id).put("kind","Walk").put("date",checkpoint.getString("date"))
+      .put("seconds",70).put("km",JSONObject.NULL).put("distanceSource","Time only")
+      .put("effort",4).put("fatigue",2).put("pain",false));
+  store.v103(store.v103().put("activeIndoor",checkpoint));
+  Intent fromNotification=new Intent(app,IndoorActivity.class).putExtra("finishSession",id);
+  try(var activity=Robolectric.buildActivity(IndoorActivity.class,fromNotification).setup().visible()){
+   assertNull(IndoorState.active(app));
+   assertEquals(id,store.v103().getJSONArray("indoor").getJSONObject(0).getString("id"));
+   View root=activity.get().getWindow().getDecorView();
+   assertNull(NativePlanningTest.find(root,"Discard unsaved recording"));
+   assertNull(NativePlanningTest.find(root,"Discard indoor session"));
+   NativePlanningTest.click(activity.get(),"View saved activity");
+   assertEquals("indoorHistory",Shadows.shadowOf(activity.get()).getNextStartedActivity().getStringExtra("screen"));
+  }
+ }
+
  private static void assertVisible(View root,String label){
   View action=NativePlanningTest.find(root,label);
   assertNotNull(label,action);

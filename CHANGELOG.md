@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- Home prioritizes current and interrupted recordings, then recovery holds. Free starts appear ahead of planning on rest days and when there is no plan.
+- Pause and resume stay outside the scrolling recording details. Finishing opens a review before saving, and the receipt shows available distance and timing information.
+- Indoor recording offers time-only tracking if step access is denied. A phone-step estimate stays in history without completing a planned treadmill workout.
+- Recovered GPS sessions and corrected outdoor walks retain their recording identity for Health Connect review. Indoor recovery no longer uses review time as a missing finish time.
+
 ## 1.7.4
 
 - Moving a missed workout into race week now saves the reviewed taper. Free the date before restoring a skipped workout.

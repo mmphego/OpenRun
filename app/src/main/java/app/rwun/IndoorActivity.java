@@ -382,7 +382,10 @@ public final class IndoorActivity extends Activity {
    synchronized(RunStore.LOCK){
     if(!retireSavedCheckpoint(expected)){
      JSONObject active=IndoorState.active(this);
-     if(active!=null&&expected.equals(active.optString("id")))IndoorState.clear(this);
+     if(active!=null&&expected.equals(active.optString("id"))){
+      IndoorState.clear(this);
+      resetReviewDraft();
+     }
     }
    }
    show();
@@ -508,7 +511,7 @@ public final class IndoorActivity extends Activity {
    boolean completed=matches!=null&&planned.equals(matches.optString("indoor:"+row.getString("id")));
    cardText(summary,"Linked workout · "+workoutName(planned),16,p.ink,true);
    if(BeginnerProgramme.stageFromId(planned)<0){
-    cardText(summary,completed?"Planned workout completed":"Planned workout remains open",14,p.muted,false);
+    cardText(summary,completed?"Planned workout completed":"No plan completion recorded for this activity",14,p.muted,false);
    }
   }
   controls.addView(button("View saved activity",()->openSavedActivity(row)));
@@ -596,6 +599,7 @@ public final class IndoorActivity extends Activity {
     return;
    }
    receiptId=expected;
+   resetReviewDraft();
    dialog.dismiss();
    show();
    IndoorStepService.sync(this);
@@ -603,6 +607,17 @@ public final class IndoorActivity extends Activity {
    Reminders.schedule(this);
   }));
   dialog.show();
+ }
+
+ private void resetReviewDraft(){
+  formKm="";
+  formEffort="4";
+  formFatigue="2";
+  formManageable=0;
+  formHelpful=0;
+  formPain=false;
+  formEstimate=true;
+  formCalibration=false;
  }
 
  private CheckBox checkBox(String title,boolean checked){
