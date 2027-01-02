@@ -102,9 +102,7 @@ public final class SmokeInstrumentation extends Instrumentation {
     Reminders.channels(context);
     var noon=today.atTime(12,0).atZone(java.time.ZoneId.systemDefault());
     WorkoutReminders.receive(context,new Intent(Reminders.WORKOUT),noon);
-    var posted=java.util.Arrays.stream(context.getSystemService(android.app.NotificationManager.class).getActiveNotifications())
-        .filter(n->n.getId()==WorkoutReminders.POST).findFirst().orElseThrow().getNotification();
-    check(due.title().contentEquals(posted.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)),"due session title");
+    var posted = awaitWorkoutNotification(context, due.title());
     var monitor=addMonitor(MainActivity.class.getName(),null,false);
     posted.contentIntent.send();
     var activity=waitForMonitorWithTimeout(monitor,10000);
@@ -137,13 +135,27 @@ public final class SmokeInstrumentation extends Instrumentation {
         .optString("postedTicket")), "stale alarm did not deliver next workout");
     WorkoutReminders.receive(context, new Intent(Reminders.WORKOUT)
         .putExtra("expectedWorkout", WorkoutReminders.ticket(store, next)), nextNoon);
-    var alerts = context.getSystemService(android.app.NotificationManager.class).getActiveNotifications();
-    check(java.util.Arrays.stream(alerts).anyMatch(n -> n.getId() == WorkoutReminders.POST
-        && next.title().contentEquals(n.getNotification().extras.getCharSequence(
-            android.app.Notification.EXTRA_TITLE))), "next workout posted after treadmill finish");
+    awaitWorkoutNotification(context, next.title());
     check(WorkoutReminders.ticket(store, next).equals(store.v103().getJSONObject("reminders")
         .optString("postedTicket")), "exact next workout ticket");
 
+  }
+
+  // NotificationManager.notify returns before the system necessarily exposes the post.
+  private android.app.Notification awaitWorkoutNotification(Context context, String title) {
+    var manager = context.getSystemService(android.app.NotificationManager.class);
+    long deadline = android.os.SystemClock.elapsedRealtime() + 5000;
+    do {
+      for (var entry : manager.getActiveNotifications()) {
+        var notification = entry.getNotification();
+        if (entry.getId() == WorkoutReminders.POST && title.contentEquals(
+            notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE, ""))) {
+          return notification;
+        }
+      }
+      android.os.SystemClock.sleep(100);
+    } while (android.os.SystemClock.elapsedRealtime() < deadline);
+    throw new AssertionError("Workout notification missing after 5 seconds: " + title);
   }
 
   private int assertions;
