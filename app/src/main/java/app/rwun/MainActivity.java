@@ -627,11 +627,23 @@ public final class MainActivity extends Activity {
     return false;
   }
 
+  private boolean hasSavedRecording(String id) {
+    if (id.startsWith("walk:")) {
+      JSONArray walks = store.walks();
+      for (int i = 0; i < walks.length(); i++) {
+        JSONObject row = walks.optJSONObject(i);
+        if (row != null && id.equals(row.optString("id"))) return true;
+      }
+      return false;
+    }
+    return store.runs().stream().anyMatch(run -> id.equals(run.sessionId()));
+  }
+
   private boolean savedCheckpoint(String draft) {
     try {
       String id = new JSONObject(draft).getString("id");
       synchronized (RunStore.LOCK) {
-        if (!draft.equals(store.checkpoint()) || !store.completed(id)) return false;
+        if (!draft.equals(store.checkpoint()) || !hasSavedRecording(id)) return false;
         store.clearCheckpoint();
       }
       content.addView(text("Activity already saved", 22, true));
@@ -1115,7 +1127,7 @@ public final class MainActivity extends Activity {
     try {
       JSONObject o = new JSONObject(store.checkpoint());
       String id = o.getString("id");
-      if (store.completed(id)) {
+      if (hasSavedRecording(id)) {
         store.clearCheckpoint();
         render();
         return;

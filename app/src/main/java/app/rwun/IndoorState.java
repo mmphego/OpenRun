@@ -15,13 +15,14 @@ final class IndoorState {
    return clock;
   }
  }
- static void toggle(Context c)throws Exception{synchronized(RunStore.LOCK){IndoorStepService.flush();RunStore s=new RunStore(c);JSONObject d=s.v103(),a=d.optJSONObject("activeIndoor");if(a==null)return;IndoorClock clock=V103Data.clock(a).toggle(SystemClock.elapsedRealtime(),boot(c));if(!clock.paused()&&s.resting())throw new IllegalStateException("Training is on hold");V103Data.clock(a,clock);a.put("pausedAtWall",clock.paused()?System.currentTimeMillis():0).put("heartbeatWall",System.currentTimeMillis());a.put("stepRaw",-1).put("stepEvent",0).put("stepResume",SystemClock.elapsedRealtimeNanos());if(a.optBoolean("phoneSteps")){a.put("stepStatus",clock.paused()?"Step tracking paused":"Waiting for step sensor");if(!clock.paused())a.put("partialSteps",true);}s.v103(d);}Reminders.sessionNotification(c);IndoorStepService.sync(c);}
+ static void toggle(Context c)throws Exception{synchronized(RunStore.LOCK){IndoorStepService.flush();RunStore s=new RunStore(c);JSONObject d=s.v103(),a=d.optJSONObject("activeIndoor");if(a==null||a.optBoolean("reviewPending"))return;IndoorClock clock=V103Data.clock(a).toggle(SystemClock.elapsedRealtime(),boot(c));if(!clock.paused()&&s.resting())throw new IllegalStateException("Training is on hold");V103Data.clock(a,clock);a.put("pausedAtWall",clock.paused()?System.currentTimeMillis():0).put("heartbeatWall",System.currentTimeMillis());a.put("stepRaw",-1).put("stepEvent",0).put("stepResume",SystemClock.elapsedRealtimeNanos());if(a.optBoolean("phoneSteps")){a.put("stepStatus",clock.paused()?"Step tracking paused":"Waiting for step sensor");if(!clock.paused())a.put("partialSteps",true);}s.v103(d);}Reminders.sessionNotification(c);IndoorStepService.sync(c);}
  static String trackingWarning(Context c,JSONObject a){try{long seconds=V103Data.clock(a).value(SystemClock.elapsedRealtime(),boot(c));long anchor=Math.max(a.optLong("stepResume"),a.optLong("stepMovementNanos",a.optLong("stepEvent")));long quiet=anchor<=0?seconds:Math.max(0,(SystemClock.elapsedRealtimeNanos()-anchor)/1000000000L);return StepEstimate.warning(seconds,a.optLong("phoneStepCount"),quiet,a.optBoolean("phoneSteps"),a.optBoolean("paused"));}catch(Exception e){return "Recording status unavailable · open diagnostics";}}
  static boolean finishForReview(Context c,String expected)throws Exception{
   synchronized(RunStore.LOCK){
    JSONObject active=active(c);
    if(active==null||!active.optString("id").equals(expected))return false;
    IndoorClock clock=V103Data.clock(active);
+   if(clock.value(SystemClock.elapsedRealtime(),boot(c))<1)return false;
    if(!clock.paused()){
     if(clock.snapshot(SystemClock.elapsedRealtime(),boot(c)).paused())snapshot(c);
     else toggle(c);

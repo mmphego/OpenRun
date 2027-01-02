@@ -101,7 +101,7 @@ public final class IndoorActivity extends Activity {
  private void reopenReview(){
   JSONObject active=IndoorState.active(this);
   if(active!=null&&active.optBoolean("reviewPending")){
-   try{saveForm();}catch(Exception e){status(UserErrors.message(e));}
+   try{saveForm();}catch(Exception e){clearReview(active.optString("id"));status(UserErrors.message(e));}
   }
  }
 
@@ -130,7 +130,8 @@ public final class IndoorActivity extends Activity {
   try{
    if(retireSavedCheckpoint(expected)){show();return;}
    if(IndoorState.finishForReview(this,expected)){show();saveForm();}
-  }catch(Exception e){status(UserErrors.message(e));}
+   else status("Record at least one second before saving");
+  }catch(Exception e){clearReview(expected);status(UserErrors.message(e));}
  }
 
  @Override protected void onSaveInstanceState(Bundle out){
